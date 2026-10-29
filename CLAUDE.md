@@ -10,8 +10,47 @@ ordinary builds, and cerastes reads the same contracts when it verifies a progra
 (`cerastes-verifier/vlibm`, checked out at `../vlibm`). Both are verified with cerastes, a deductive verifier for C and
 C++, checked out at `../cerastes`. cerastes will pin vlibc as the git submodule `third_party/vlibc`.
 
-Status: only the license files exist so far. There is no build system, test suite or CI yet. Add their commands here
-when they land.
+Status: vlibc's half of cerastes milestone M4.5d1 is done: the layout, CMake, tests, CI, and `<vlibc/stdlib.h>` with
+trusted contracts for `abort`, `exit` and `_Exit`. There are no implementations yet (`src/` arrives with M4.6).
+cerastes's half of M4.5d1 is separate: the driver's include order, the trust rule, the `third_party/vlibc` pin, and
+removing `trusted_libc_reason` from the encoder. Check `../cerastes/plan.md` before assuming cerastes reads vlibc's
+contracts.
+
+## Commands
+
+- `scripts/check.sh` configures, builds and tests with both of this platform's CI compilers, in `build/gcc` and
+  `build/clang`. `scripts/check.sh clang` (or `gcc`) runs one. The compilers are fixed per platform in the script:
+  - Linux: `gcc-16`, and `clang-21` with `-stdlib=libc++` (cerastes's Linux front end reads libc++ 21).
+  - macOS: Homebrew's `gcc-16`, and the Command Line Tools' `clang`.
+- `<cerastes.h>` comes from `../cerastes/include`. To use another directory, set `VLIBC_CERASTES_INCLUDE_DIR`: as an
+  environment variable for `check.sh`, or as a cache variable for CMake.
+- To run one test after a first `check.sh`: `cmake --build build/clang && ctest --test-dir build/clang -R 'stdlib\.exit'`.
+  Run tests are named `<header>.<function>.<explicit|shim>.<c|cpp>`.
+- Header checks are build targets, not ctest tests: a header that fails in any form breaks `cmake --build`. The
+  generated translation units are in `build/<compiler>/test/headers/`.
+- CI (`.github/workflows/ci.yml`) runs `scripts/check.sh <compiler>` for each compiler on `ubuntu-26.04` (x86-64) and
+  `xcode-27` (arm64), the runners cerastes uses. It checks out cerastes's `include/` next to vlibc, at the commit in
+  `CERASTES_COMMIT`. Move that commit deliberately, to a commit on cerastes's `main`.
+
+## Layout
+
+- `include/vlibc/<name>.h` is both the explicit header and the shim:
+  - Users reach it as `<vlibc/<name>.h>` with `include/` on the path (CMake target `vlibc::vlibc`).
+  - A bare `<name.h>` reaches it when `include/vlibc` comes first: the cerastes driver's `--sys_include`, or a user's
+    `-I` (CMake target `vlibc::shim`). So that directory holds only headers named after C standard headers.
+- Each header follows the same shape (see `stdlib.h`):
+  - It has the include guard `VLIBC_<NAME>_H`. The tests check it.
+  - Inside the guard it does `#include_next <name.h>`, then `#include <cerastes.h>`, then redeclares the functions
+    with their contracts. A header that the platform includes several times in partial modes (`__need_*`, as for
+    `<stddef.h>`) would need the `#include_next` outside the guard, as libc++ does.
+  - Redeclarations use the C standard's signature with no attributes, no `extern "C"` and no `noexcept`. GCC 16 and
+    Clang 21 accept that after glibc 2.43, the macOS SDK, libc++ and libstdc++. Not even `[[noreturn]]`: in C++
+    Clang rejects it when the platform's first declaration has only GNU `__attribute__((__noreturn__))`. "Never
+    returns" is written `CERASTES_ENSURES(false)`.
+  - Each trusted declaration is tagged `// cerastes:trusted-contract vlibc: <name> <reason> (C23 <section>)`.
+- `test/CMakeLists.txt` finds every header in `include/vlibc` by itself. It compiles each one in five forms: alone,
+  after the platform header, before it, through the shim, and (C++, libc++) through `<c<name>>`. Run tests for a new
+  header's functions are written by hand (`test/stdlib_run.c`, `test/expect_end.cmake`).
 
 ## Requirements for every function
 
@@ -19,11 +58,11 @@ when they land.
   subset of the two and declare each function with the C standard's signature.
 - **CI:** each function builds and runs in CI on Linux x86-64 and on macOS arm64, with GCC and with Clang on both.
   Don't rely on declarations specific to the Apple SDK or to glibc unless the other platform has its own path. On
-  macOS, `gcc` and `g++` are Apple Clang, so GCC has to be invoked by its versioned name (for example `gcc-15`).
+  macOS, `gcc` and `g++` are Apple Clang, so GCC has to be invoked by its versioned name (`gcc-16`).
   Decision 0030 item 5 adds that CI compiles every header with Clang and GCC, as C23 and as C++20, with
-  `-Wall -Wextra -Werror`. Once there are implementations, CI also verifies them with the cerastes commit it names.
-  cerastes's own CI runners and toolchain pins are in `../cerastes/internal/decisions/0016-ci.md` and
-  `0031-linux-ci.md`.
+  `-Wall -Wextra -Werror`; CMake applies those flags to everything vlibc compiles. Once there are implementations, CI
+  also verifies them with the cerastes commit it names. cerastes's runners and toolchain pins, which vlibc follows,
+  are in `../cerastes/internal/decisions/0016-ci.md` and `0031-linux-ci.md`.
 - **License:** every file is dual-licensed under BSL-1.0 (`LICENSE-BSL`) and Apache-2.0 WITH LLVM-exception
   (`LICENSE-APACHE`), and its header comment carries
   `SPDX-License-Identifier: BSL-1.0 OR Apache-2.0 WITH LLVM-exception`. This dual license replaces the Apache-only
