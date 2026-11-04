@@ -29,10 +29,10 @@ size_t vlibc_glue_page_size(void);
 // A new private anonymous read-write mapping of `length` bytes, which is a multiple of vlibc_glue_page_size().  It is
 // aligned to the page size and every byte is zero.  Returns NULL if the system has no memory for it.  Called with the
 // lock held.
-unsigned char *vlibc_glue_map(size_t length);
+unsigned char* vlibc_glue_map(size_t length);
 
 // Returns a whole mapping from vlibc_glue_map (`p` and `length` as it gave them) to the system.  Leaves errno
 // unchanged (the frees promise that) and aborts if the system refuses.  Called with the lock held.
-void vlibc_glue_unmap(unsigned char *p, size_t length);
+void vlibc_glue_unmap(unsigned char* p, size_t length);
 
 #endif  // VLIBC_ALLOC_GLUE_H

@@ -30,39 +30,69 @@ static pthread_mutex_t allocator_lock = PTHREAD_MUTEX_INITIALIZER;
 
 void vlibc_glue_lock(void)
 {
-  if (pthread_mutex_lock(&allocator_lock) != 0) abort();
+    if (pthread_mutex_lock(&allocator_lock) != 0)
+    {
+        abort();
+    }
 }
 
 void vlibc_glue_unlock(void)
 {
-  if (pthread_mutex_unlock(&allocator_lock) != 0) abort();
+    if (pthread_mutex_unlock(&allocator_lock) != 0)
+    {
+        abort();
+    }
 }
 
-void vlibc_glue_enomem(void) { errno = ENOMEM; }
+void vlibc_glue_enomem(void)
+{
+    errno = ENOMEM;
+}
 
-void vlibc_glue_einval(void) { errno = EINVAL; }
+void vlibc_glue_einval(void)
+{
+    errno = EINVAL;
+}
 
 size_t vlibc_glue_page_size(void)
 {
-  static size_t cached;  // written under allocator_lock only
-  if (cached == 0) {
-    long n = sysconf(_SC_PAGESIZE);
-    if (n <= 0 || (n & (n - 1)) != 0) abort();
-    cached = (size_t)n;
-  }
-  return cached;
+    static size_t cached;  // written under allocator_lock only
+
+    if (cached == 0U)
+    {
+        long n = sysconf(_SC_PAGESIZE);
+
+        if (n <= 0 || (n & (n - 1)) != 0)
+        {
+            abort();
+        }
+
+        cached = (size_t)n;
+    }
+
+    return cached;
 }
 
-unsigned char *vlibc_glue_map(size_t length)
+unsigned char* vlibc_glue_map(size_t length)
 {
-  void *p = mmap(NULL, length, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-  if (p == MAP_FAILED) return NULL;
-  return p;
+    void* p = mmap(NULL, length, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+
+    if (p == MAP_FAILED)
+    {
+        return NULL;
+    }
+
+    return p;
 }
 
-void vlibc_glue_unmap(unsigned char *p, size_t length)
+void vlibc_glue_unmap(unsigned char* p, size_t length)
 {
-  int saved = errno;
-  if (munmap(p, length) != 0) abort();
-  errno = saved;
+    int saved = errno;
+
+    if (munmap(p, length) != 0)
+    {
+        abort();
+    }
+
+    errno = saved;
 }
