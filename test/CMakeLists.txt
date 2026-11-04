@@ -69,11 +69,17 @@ target_link_libraries(vlibc_headers PRIVATE vlibc)
 add_library(vlibc_headers_shim OBJECT ${shim_sources})
 target_link_libraries(vlibc_headers_shim PRIVATE vlibc_shim)
 
-# vlibc_expect_end(<test> <program> <argument> <end>): <end> is an exit status, or `abort` for SIGABRT.
+# vlibc_expect_end(<test> <program> <argument> <end>): <end> is an exit status, or `abort` for SIGABRT.  The sanitizer
+# runtimes read their options from the environment: a stack trace for undefined behaviour, and a ThreadSanitizer report
+# ends the program (the configs of scripts/check.sh with VLIBC_SANITIZE).  TIMEOUT: the stress runs take seconds, a hang
+# (a deadlocked lock) must not take CI's minutes.
 function(vlibc_expect_end test program argument end)
   add_test(NAME "${test}"
            COMMAND "${CMAKE_COMMAND}" "-DPROGRAM=$<TARGET_FILE:${program}>" "-DARGUMENT=${argument}"
                    "-DEXPECTED=${end}" -P "${CMAKE_CURRENT_SOURCE_DIR}/expect_end.cmake")
+  set_tests_properties("${test}" PROPERTIES
+                       ENVIRONMENT "UBSAN_OPTIONS=print_stacktrace=1;TSAN_OPTIONS=halt_on_error=1"
+                       TIMEOUT 120)
 endfunction()
 
 # <stdlib.h>: each program is built from stdlib_run.c as C and as C++, through <vlibc/stdlib.h> and through the shim.
@@ -99,5 +105,31 @@ foreach(lang IN ITEMS c cpp)
     vlibc_expect_end("stdlib.malloc.${form}.${lang}" "${program}" malloc 0)
     vlibc_expect_end("stdlib.calloc.${form}.${lang}" "${program}" calloc 0)
     vlibc_expect_end("stdlib.free.${form}.${lang}" "${program}" free_null 0)
+    # vlibc's allocator (cerastes decision 0048): every function, and the misuse that aborts.
+    foreach(function IN ITEMS malloc calloc realloc aligned_alloc free free_sized free_aligned_sized)
+      vlibc_expect_end("stdlib.vlibc_${function}.${form}.${lang}" "${program}" "vlibc_${function}" 0)
+    endforeach()
+    foreach(misuse IN ITEMS free_twice free_sized_wrong free_aligned_sized_wrong free_aligned_sized_wrong_size
+                            free_sized_aligned)
+      vlibc_expect_end("stdlib.vlibc_${misuse}.${form}.${lang}" "${program}" "vlibc_${misuse}" abort)
+    endforeach()
+  endforeach()
+endforeach()
+
+# The allocator under load (explicit form only): `stress` is one thread against a shadow model of 4096 blocks; `threads`
+# is 8 threads, each with its own blocks, one in eight operations handing a block to another thread through a mailbox
+# (stdlib_stress.c).  Linked with Threads::Threads for pthread_create and the mailbox's mutex.
+configure_file(stdlib_stress.c stdlib_stress.cpp COPYONLY)
+foreach(lang IN ITEMS c cpp)
+  if(lang STREQUAL "c")
+    set(source stdlib_stress.c)
+  else()
+    set(source "${CMAKE_CURRENT_BINARY_DIR}/stdlib_stress.cpp")
+  endif()
+  set(program "stdlib_stress.explicit.${lang}")
+  add_executable("${program}" "${source}")
+  target_link_libraries("${program}" PRIVATE vlibc Threads::Threads)
+  foreach(case IN ITEMS stress threads)
+    vlibc_expect_end("stdlib.${case}.explicit.${lang}" "${program}" "${case}" 0)
   endforeach()
 endforeach()
