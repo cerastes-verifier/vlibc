@@ -12,8 +12,9 @@ C++, checked out at `../cerastes`. cerastes will pin vlibc as the git submodule 
 
 Status: vlibc's half of cerastes milestone M4.5d1 is done (the layout, CMake, tests, CI, and `<vlibc/stdlib.h>` with
 trusted contracts for `abort`, `exit` and `_Exit`), and so is its half of M4.5d2a (cerastes decision 0047, the heap):
-trusted contracts for `malloc`, `calloc` and `free`. `realloc` gets its contract in cerastes's M4.5e2. There are no
-implementations yet (`src/` arrives with M4.5d2v, the allocator, and M4.6). cerastes's half of each milestone is
+trusted contracts for `malloc`, `calloc` and `free`, and so is its half of M4.5d2v (cerastes decision 0050): the
+allocator in `src/`, built as `libvlibc`, with run, stress and threaded tests under ASan/UBSan and TSan. `realloc` gets
+its contract in cerastes's M4.5e2. The string functions' implementations come with M4.6. cerastes's half of each milestone is
 separate: the driver's include order, the trust rule, the `third_party/vlibc` pin and the encoder. Check
 `../cerastes/plan.md` before assuming cerastes reads vlibc's contracts.
 
@@ -44,13 +45,17 @@ page glue stays trusted for good.
 ## Commands
 
 - `scripts/check.sh` configures, builds and tests with both of this platform's CI compilers, in `build/gcc` and
-  `build/clang`. `scripts/check.sh clang` (or `gcc`) runs one. The compilers are fixed per platform in the script:
+  `build/clang`. `scripts/check.sh clang` (or `gcc`) runs one. Sanitizer configurations: `<cc>-asan` (address and
+  undefined, RelWithDebInfo) and `<cc>-tsan` (thread), each in `build/<config>`; `scripts/check.sh all` runs every
+  configuration this platform supports (macOS: no `gcc-tsan`, Homebrew's gcc-16 has no libtsan). The CMake option is
+  `VLIBC_SANITIZE`. The compilers are fixed per platform in the script:
   - Linux: `gcc-16`, and `clang-21` with `-stdlib=libc++` (cerastes's Linux front end reads libc++ 21).
   - macOS: Homebrew's `gcc-16`, and the Command Line Tools' `clang`.
 - `<cerastes.h>` comes from `../cerastes/include`. To use another directory, set `VLIBC_CERASTES_INCLUDE_DIR`: as an
   environment variable for `check.sh`, or as a cache variable for CMake.
 - To run one test after a first `check.sh`: `cmake --build build/clang && ctest --test-dir build/clang -R 'stdlib\.exit'`.
-  Run tests are named `<header>.<function>.<explicit|shim>.<c|cpp>`.
+  Run tests are named `<header>.<case>.<explicit|shim>.<c|cpp>` (`stdlib.vlibc_realloc.shim.cpp`); the stress tests
+  are `stdlib.stress.explicit.<c|cpp>` and `stdlib.threads.explicit.<c|cpp>`.
 - Header checks are build targets, not ctest tests: a header that fails in any form breaks `cmake --build`. The
   generated translation units are in `build/<compiler>/test/headers/`.
 - CI (`.github/workflows/ci.yml`) runs `scripts/check.sh <compiler>` for each compiler on `ubuntu-26.04` (x86-64) and
@@ -83,6 +88,11 @@ page glue stays trusted for good.
     token for token apart from the name, under its own tag; cerastes's `vlibc_contracts.py` checks the pair (decision
     0048 item 2). A function implemented before its standard name has a contract (`vlibc_realloc` until cerastes's
     M4.5e2) is declared without one and untagged (decision 0048, question 130).
+- `src/` holds the implementations, built as the static library `libvlibc` (CMake target `vlibc::vlibc`; `vlibc::shim`
+  links it too). The allocator is `alloc_core.c`, portable C23 that defines the seven public functions and is written to
+  be verified by cerastes later (no lock, no atomics, no POSIX, pointers only from `unsigned char *` arithmetic, its
+  invariants as comments), over the trusted glue `alloc_glue.h`/`alloc_glue_posix.c` (`mmap`/`munmap`, the page size,
+  `errno`, one `pthread_mutex_t`). The glue's functions are named `vlibc_glue_*`: private, declared only in `src/`.
 - `test/CMakeLists.txt` finds every header in `include/vlibc` by itself. It compiles each one in five forms: alone,
   after the platform header, before it, through the shim, and (C++, libc++) through `<c<name>>`. Run tests for a new
   header's functions are written by hand (`test/stdlib_run.c`, `test/expect_end.cmake`).
@@ -95,8 +105,8 @@ page glue stays trusted for good.
   Don't rely on declarations specific to the Apple SDK or to glibc unless the other platform has its own path. On
   macOS, `gcc` and `g++` are Apple Clang, so GCC has to be invoked by its versioned name (`gcc-16`).
   Decision 0030 item 5 adds that CI compiles every header with Clang and GCC, as C23 and as C++20, with
-  `-Wall -Wextra -Werror`; CMake applies those flags to everything vlibc compiles. Once there are implementations, CI
-  also verifies them with the cerastes commit it names. cerastes's runners and toolchain pins, which vlibc follows,
+  `-Wall -Wextra -Werror`; CMake applies those flags to everything vlibc compiles. Once cerastes can verify the
+  implementations (after its M4.6), CI also verifies them with the cerastes commit it names. cerastes's runners and toolchain pins, which vlibc follows,
   are in `../cerastes/internal/decisions/0016-ci.md` and `0031-linux-ci.md`.
 - **License:** every file is dual-licensed under BSL-1.0 (`LICENSE-BSL`) and Apache-2.0 WITH LLVM-exception
   (`LICENSE-APACHE`), and its header comment carries
@@ -129,8 +139,8 @@ header. Check with the owner before vlibc departs from it. In short:
   directories, so inline helpers, predicates and pure functions in vlibc headers are verified like user code.
   - The names vlibc covers are reserved, and so are the `vlibc_` names it declares with a contract. Their contract
     must come from vlibc.
-  - A block from `vlibc_malloc` is freed with `vlibc_free`, and a block from `malloc` with `free`. cerastes is to tell
-    the two heaps apart (decision 0048 item 4, question 129).
+  - A block from `vlibc_malloc` is freed with `vlibc_free`, and a block from `malloc` with `free`. cerastes tells
+    the two heaps apart (decision 0050, question 129).
   - "Does not return" must come from vlibc's declaration (`ensures(false)` or `[[noreturn]]`), never from the SDK's
     attributes.
   - Every trusted contract has a must-fail test in cerastes, and each move of the submodule pin is audited. Changing
@@ -138,6 +148,19 @@ header. Check with the owner before vlibc departs from it. In short:
 - **What vlibc never holds:** contracts for functions that cerastes rejects for other reasons. These are variadic
   functions such as `printf` (decision 0012), floating point and locales. They stay out until the cerastes milestone
   that lifts the rejection.
+
+**The allocator** (M4.5d2v, cerastes decision 0050). A 16-byte header before every block (size, offset to its storage,
+class, alignment code, live/freed state); power-of-two classes from 32 B to 32 KiB carved from 1 MiB regions with a LIFO
+free list per class (regions are never returned to the system); anything larger in a mapping of its own, unmapped when
+freed. Every result is 16-aligned. One global mutex in the glue orders every call (C23 7.24.3p2). The choices where C23
+leaves one: a zero size gives a unique block; `vlibc_realloc(p, 0)` returns NULL with `EINVAL` and frees nothing;
+`vlibc_aligned_alloc` takes every power of two up to 2^30 and returns NULL with `EINVAL` for any other alignment; lack of
+memory is NULL with `ENOMEM` (POSIX.1-2024); the frees leave `errno` unchanged; `vlibc_free_sized` and
+`vlibc_free_aligned_sized` abort on a size or alignment that is not the block's, and the frees abort on a block they can
+tell is already free. No `pthread_atfork`: after `fork` in a threaded process POSIX allows only async-signal-safe calls.
+cerastes tells vlibc's blocks from the platform's (`free(vlibc_malloc(n))` is `invalid-free`) and rejects
+`vlibc_malloc`/`vlibc_calloc` in C++ until its M7 (C++20 creates objects only in what `std::malloc` and its family
+return).
 
 The milestones that fill vlibc are in `../cerastes/plan.md`:
 
