@@ -32,6 +32,10 @@ void exit(int status) CERASTES_ENSURES(false);
 // cerastes:trusted-contract vlibc: _Exit never returns (C23 7.24.4.5)
 void _Exit(int status) CERASTES_ENSURES(false);
 
+// size_t and NULL for the declarations below come from <stddef.h> as well as from the platform's <stdlib.h>, so they
+// are declared (and their contracts checked) even when a program has made the platform's header a no-op.
+#include <stddef.h>
+
 // The malloc family's contracts (malloc, calloc, free; cerastes decision 0047) are trusted until cerastes verifies the
 // allocator that vlibc's implementations will provide (cerastes's M4.5d2v); realloc gets its contract with cerastes's
 // M4.5e2.  Every identifier in a contract here is reserved (`__name` parameters, `__r`, `cerastes_*`) or NULL, false or
