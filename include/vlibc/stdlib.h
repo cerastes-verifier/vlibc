@@ -10,6 +10,10 @@
 // nothing and the redeclarations are the platform's functions.
 //
 // Every bodyless declaration with a contract is trusted (0030 item 2) and carries a `cerastes:trusted-contract` tag.
+// The malloc family's contracts (malloc, calloc, free; cerastes decision 0047) are trusted until cerastes verifies the
+// allocator that vlibc's implementations will provide (cerastes's M4.5d2v); realloc gets its contract with cerastes's
+// M4.5e2.  Every identifier in a contract here is reserved (`__name` parameters, `__r`, `cerastes_*`) or NULL, false or
+// true, so that a program's macros cannot change what a contract says.
 
 #ifndef VLIBC_STDLIB_H
 #define VLIBC_STDLIB_H
@@ -31,5 +35,14 @@ void exit(int status) CERASTES_ENSURES(false);
 
 // cerastes:trusted-contract vlibc: _Exit never returns (C23 7.24.4.5)
 void _Exit(int status) CERASTES_ENSURES(false);
+
+// cerastes:trusted-contract vlibc: malloc returns NULL or the start of a new allocation of size bytes, its contents indeterminate (C23 7.24.3.6)
+void *malloc(size_t __size) CERASTES_REF_TO_UNINIT CERASTES_ENSURES(__r, __r == NULL || cerastes_owns_block(__r, __size));
+
+// cerastes:trusted-contract vlibc: calloc returns NULL or the start of a new allocation of nmemb * size bytes, all zero (C23 7.24.3.2)
+void *calloc(size_t __nmemb, size_t __size) CERASTES_ENSURES(__r, __r == NULL || (cerastes_owns_block(__r, __nmemb * __size) && cerastes_zeroed(__r)));
+
+// cerastes:trusted-contract vlibc: free ends the allocation ptr is the start of; free(NULL) does nothing (C23 7.24.3.3)
+void free(void *__ptr CERASTES_REF_TO_UNINIT) CERASTES_REQUIRES(__ptr == NULL || cerastes_owns_block(__ptr));
 
 #endif  // VLIBC_STDLIB_H

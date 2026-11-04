@@ -28,7 +28,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  CERASTES_COMMIT: 234ede3e9feb527a3bb0e123e30d1aa5e5cd043a
+  CERASTES_COMMIT: f59e4b28e05ea8c0bc980890d75cdc20e2ffc23b
 
 jobs:
   check:
