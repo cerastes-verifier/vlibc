@@ -19,19 +19,27 @@ separate: the driver's include order, the trust rule, the `third_party/vlibc` pi
 
 The owner's directive (2026-11-03, cerastes questions 121 and 122): vlibc holds complete implementations of the
 functions it covers, usable without cerastes and verified as cerastes becomes able to. This amends decision 0030
-item 2, which made the malloc family trusted-only. The allocator is cerastes's M4.5d2v, right after M4.5d2a. It
-replaces the platform's allocator under the standard names:
-- a portable C23 core over regions;
-- pages from `mmap`;
-- glibc's documented replacement set (`malloc`, `free`, `calloc`, `realloc`, `aligned_alloc`, `memalign`, ...);
-- on macOS, a malloc zone made the default zone, so libSystem's own allocations use vlibc too;
-- thread-safe.
+item 2, which made the malloc family trusted-only.
 
-Its contracts stay trusted until cerastes verifies the core (which needs arrays, pointer arithmetic, predicates and
-char storage, so after M4.6). The page and zone glue stay trusted for good. The reason for replacing rather than
-adding: C23 7.1.3 makes a library outside the implementation that defines `malloc` undefined behaviour, glibc
-documents how to replace its allocator, and on macOS a static `malloc` rebinds only the program's own calls, so
-freeing what libSystem allocated would corrupt the heap.
+**Names** (2026-11-04, cerastes question 128 and decision 0048, which replaces question 121's replacement allocator):
+every implementation is named `vlibc_<name>` after the standard function it implements (`vlibc_malloc`,
+`vlibc_strlen`). vlibc never defines, aliases, interposes or `#define`s a name of the standard library. The standard
+names keep their trusted contracts in the shim, and programs that call them run the platform's implementation. A
+program that wants vlibc's code calls `vlibc_<name>` and links `libvlibc`. The reasons:
+- C23 7.1.3 makes a library outside the implementation that defines `malloc` (or `strlen`) undefined behaviour.
+- macOS documents no allocator replacement.
+- Two allocators in one process corrupt each other's blocks.
+
+The allocator is cerastes's M4.5d2v, right after M4.5d2a:
+- `vlibc_malloc`, `vlibc_calloc`, `vlibc_realloc`, `vlibc_free`, `vlibc_aligned_alloc`, `vlibc_free_sized` and
+  `vlibc_free_aligned_sized` (C23 7.24.3);
+- a portable C23 core over regions, with pages from `mmap`;
+- thread-safe;
+- run tests on both platforms with both compilers, with threads and under ASan and UBSan.
+
+There is no malloc zone, no glibc replacement set and no `malloc_type_*` entry point. The contracts stay trusted until
+cerastes verifies the core (which needs arrays, pointer arithmetic, predicates and char storage, so after M4.6). The
+page glue stays trusted for good.
 
 ## Commands
 
@@ -70,6 +78,11 @@ freeing what libSystem allocated would corrupt the heap.
     `cerastes_*` (`cerastes_owns_block`, `cerastes_zeroed`). A program's macro over an ordinary name could otherwise
     change a trusted contract. cerastes's `scripts/vlibc_contracts.py` enforces the rule (decision 0047 item 1).
   - Each trusted declaration is tagged `// cerastes:trusted-contract vlibc: <name> <reason> (C23 <section>)`.
+  - `vlibc_<name>` is declared in the header that redeclares `<name>`, after that redeclaration, inside
+    `extern "C" { ... }` under `__cplusplus` (no platform declaration gives it C linkage). Its contract is `<name>`'s,
+    token for token apart from the name, under its own tag; cerastes's `vlibc_contracts.py` checks the pair (decision
+    0048 item 2). A function implemented before its standard name has a contract (`vlibc_realloc` until cerastes's
+    M4.5e2) is declared without one and untagged (decision 0048, question 130).
 - `test/CMakeLists.txt` finds every header in `include/vlibc` by itself. It compiles each one in five forms: alone,
   after the platform header, before it, through the shim, and (C++, libc++) through `<c<name>>`. Run tests for a new
   header's functions are written by hand (`test/stdlib_run.c`, `test/expect_end.cmake`).
@@ -99,10 +112,11 @@ header. Check with the owner before vlibc departs from it. In short:
 - **Trusted contracts vs verified implementations.** Functions that can't be written in C, or that cerastes can't
   verify, get a bodyless declaration with a trusted contract and a reason tag. This covers `malloc`, `calloc`,
   `free` (declared, from cerastes M4.5d2a), `realloc` (from M4.5e2), `abort`, `exit` and `_Exit`. Functions that can be
-  written in C (`strlen`, `memcpy`, `memcmp`, `strcmp` and their neighbours) get verified implementations in `src/`.
-  Those are built as `libvlibc`, which users may link. A user who doesn't link it gets the platform's implementation
-  under the same contract. The malloc family also gets implementations (the allocator, M4.5d2v, above), trusted until
-  cerastes can verify them.
+  written in C (`strlen`, `memcpy`, `memcmp`, `strcmp` and their neighbours) get verified implementations in `src/`,
+  named `vlibc_strlen`, `vlibc_memcpy` and so on, with the standard names' contracts. Those are built as `libvlibc`,
+  which users may link. A program that calls the standard name gets the platform's implementation under the same
+  contract. The malloc family also gets implementations (`vlibc_malloc` and the rest, M4.5d2v, above), trusted until
+  cerastes can verify them. `src/` defines only `vlibc_` names.
 - **Two ways in.**
   - Users can write `#include <vlibc/stdlib.h>` explicitly. With an ordinary compiler it forwards to the platform's
     declarations.
@@ -113,7 +127,10 @@ header. Check with the owner before vlibc departs from it. In short:
   - The shim `#undef`s the macros that select `_FORTIFY_SOURCE` forms such as `__builtin___memcpy_chk`.
 - **Trust.** cerastes treats vlibc's directories as a library class, decided by path. They are not system
   directories, so inline helpers, predicates and pure functions in vlibc headers are verified like user code.
-  - The names vlibc covers are reserved. Their contract must come from vlibc.
+  - The names vlibc covers are reserved, and so are the `vlibc_` names it declares with a contract. Their contract
+    must come from vlibc.
+  - A block from `vlibc_malloc` is freed with `vlibc_free`, and a block from `malloc` with `free`. cerastes is to tell
+    the two heaps apart (decision 0048 item 4, question 129).
   - "Does not return" must come from vlibc's declaration (`ensures(false)` or `[[noreturn]]`), never from the SDK's
     attributes.
   - Every trusted contract has a must-fail test in cerastes, and each move of the submodule pin is audited. Changing
@@ -126,9 +143,9 @@ The milestones that fill vlibc are in `../cerastes/plan.md`:
 
 - M4.5d1: the layout, the license, CI, the pin, both include paths, and `abort`/`exit`/`_Exit` moved out of the
   encoder's table.
-- M4.5d2a: the contracts of `malloc`, `calloc` and `free` (the heap in the encoder); M4.5d2v: the allocator that
-  replaces the platform's; M4.5d2b: owning locals, globals and fields.
-- M4.6: `<string.h>`.
+- M4.5d2a: the contracts of `malloc`, `calloc` and `free` (the heap in the encoder); M4.5d2v: the allocator under
+  `vlibc_` names (decision 0048); M4.5d2b: owning locals, globals and fields.
+- M4.6: `<string.h>`'s contracts, and `vlibc_strlen`, `vlibc_memcpy`, `vlibc_memcmp`, `vlibc_strcmp`.
 
 ## Cerastes annotations
 
