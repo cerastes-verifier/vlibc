@@ -1,10 +1,12 @@
 # Part of vlibc, under the Apache License v2.0 with LLVM Exceptions or the Boost Software License 1.0.
 # SPDX-License-Identifier: BSL-1.0 OR Apache-2.0 WITH LLVM-exception
 #
-# vlibc: the C library's headers with cerastes contracts, and (from cerastes's M4.6) verified implementations
-# (cerastes decision 0030).  Two interface targets:
-# - vlibc::vlibc for `#include <vlibc/stdlib.h>` (include/ on the path);
-# - vlibc::shim, which also puts include/vlibc first, so a bare `#include <stdlib.h>` reaches vlibc's header.
+# vlibc: the C library's headers with cerastes contracts, and implementations under vlibc_ names (cerastes decisions
+# 0030 and 0048).  Two targets:
+# - vlibc::vlibc, the static library libvlibc (the allocator, from cerastes's M4.5d2v) with `#include <vlibc/stdlib.h>`
+#   (include/ on the path);
+# - vlibc::shim, an interface target that also puts include/vlibc first, so a bare `#include <stdlib.h>` reaches
+#   vlibc's header, and links libvlibc.
 # Both put <cerastes.h> on the path from VLIBC_CERASTES_INCLUDE_DIR; vlibc never copies it (0030 item 1).
 cmake_minimum_required(VERSION 3.25)
 project(vlibc LANGUAGES C CXX)
@@ -30,10 +32,24 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 # Decision 0030 item 5's flags, for every file vlibc compiles.
 add_compile_options(-Wall -Wextra -Werror)
 
-add_library(vlibc INTERFACE)
+# Sanitizers for everything vlibc builds and links (scripts/check.sh's <compiler>-asan and <compiler>-tsan configs):
+# "" (none), "address,undefined" or "thread".
+set(VLIBC_SANITIZE "" CACHE STRING "-fsanitize= list for every target: empty, address,undefined or thread")
+if(VLIBC_SANITIZE)
+  add_compile_options(-fsanitize=${VLIBC_SANITIZE} -fno-sanitize-recover=all -fno-omit-frame-pointer)
+  add_link_options(-fsanitize=${VLIBC_SANITIZE})
+endif()
+
+find_package(Threads REQUIRED)
+
+# libvlibc: the implementations (cerastes M4.5d2v: the allocator).  alloc_core.c is portable C23; alloc_glue_posix.c is
+# the trusted POSIX glue (lock, errno, mmap).  Compiled as C and linked by C and C++ programs alike.
+add_library(vlibc STATIC src/alloc_core.c src/alloc_glue_posix.c)
 add_library(vlibc::vlibc ALIAS vlibc)
-target_include_directories(vlibc INTERFACE "${PROJECT_SOURCE_DIR}/include" "${VLIBC_CERASTES_INCLUDE_DIR}")
-target_compile_features(vlibc INTERFACE c_std_23 cxx_std_20)
+target_include_directories(vlibc PUBLIC "${PROJECT_SOURCE_DIR}/include" "${VLIBC_CERASTES_INCLUDE_DIR}")
+target_compile_features(vlibc PUBLIC c_std_23 cxx_std_20)
+target_link_libraries(vlibc PRIVATE Threads::Threads)
+set_target_properties(vlibc PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 add_library(vlibc_shim INTERFACE)
 add_library(vlibc::shim ALIAS vlibc_shim)
