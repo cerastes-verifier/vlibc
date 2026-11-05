@@ -113,6 +113,8 @@ foreach(lang IN ITEMS c cpp)
                             free_sized_aligned)
       vlibc_expect_end("stdlib.vlibc_${misuse}.${form}.${lang}" "${program}" "vlibc_${misuse}" abort)
     endforeach()
+    # The allocator releases its lock before it aborts: a SIGABRT handler that allocates ends the program with status 7.
+    vlibc_expect_end("stdlib.vlibc_abort_handler.${form}.${lang}" "${program}" vlibc_abort_handler 7)
   endforeach()
 endforeach()
 

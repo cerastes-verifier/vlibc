@@ -28,6 +28,14 @@ static pthread_mutex_t allocator_lock = PTHREAD_MUTEX_INITIALIZER;
 // is opt-in (programs call vlibc_malloc by name), so a program that forks and allocates in the child uses the
 // platform's malloc, which does have such handlers.
 
+// Ends the program from inside a glue function that runs with the lock held and still has it usable (sysconf or munmap
+// failed, not the mutex itself): the lock is released first, so that an abort handler that allocates does not deadlock.
+[[noreturn]] static void die_unlocked(void)
+{
+    pthread_mutex_unlock(&allocator_lock);
+    abort();
+}
+
 void vlibc_glue_lock(void)
 {
     if (pthread_mutex_lock(&allocator_lock) != 0)
@@ -64,7 +72,7 @@ size_t vlibc_glue_page_size(void)
 
         if (n <= 0 || (n & (n - 1)) != 0)
         {
-            abort();
+            die_unlocked();
         }
 
         cached = (size_t)n;
@@ -91,7 +99,7 @@ void vlibc_glue_unmap(unsigned char* p, size_t length)
 
     if (munmap(p, length) != 0)
     {
-        abort();
+        die_unlocked();
     }
 
     errno = saved;

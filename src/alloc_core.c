@@ -20,7 +20,8 @@
 //          is unmapped when the block is freed.  A fresh mapping is all zero, which vlibc_calloc relies on.
 // Invariants (the lock held):
 //   I1 every block ever returned and not yet freed has state LIVE; its header is at r - 16, 16-aligned;
-//   I2 r is a multiple of a_eff = max(alignment, 16), and r - S <= a_eff (so `size + a_eff` bytes at S hold a block);
+//   I2 r is a multiple of a_eff = max(alignment, 16); r - S <= a_eff for a small block, so `size + a_eff` bytes at S
+//      hold it, and r - S <= a_eff + 16 for a large one (its large_hdr comes first), so `size + a_eff + 16` bytes do;
 //   I3 a small block's capacity (slot size - offset - 16) is at least `size`, a large block's (length - offset - 16)
 //      too; `size` is the size last requested;
 //   I4 a slot on free_list[c] is a free slot of class c; its first word links to the next; its header (at S + offset)
@@ -29,6 +30,7 @@
 
 #include <vlibc/stdlib.h>
 
+#include <errno.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
@@ -121,7 +123,8 @@ static size_t capacity_of(struct header* h)
 // A slot of `slot` bytes (a multiple of 32), or NULL.
 static unsigned char* carve(size_t slot)
 {
-    if ((size_t)(bump_end - bump) < slot)
+    // No region yet: bump and bump_end are both NULL, and two null pointers are not subtracted (C23 6.5.7p10).
+    if (bump == NULL || (size_t)(bump_end - bump) < slot)
     {
         // The rest of the old region (less than a slot) is left unused.
         // The glue maps whole pages: a region must be pages.
@@ -312,6 +315,8 @@ void vlibc_free(void* ptr)
         return;
     }
 
+    // The frees leave errno unchanged, whatever the lock's calls do on success (POSIX leaves that open).
+    int saved = errno;
     vlibc_glue_lock();
     struct header* h = header_of(ptr);
 
@@ -322,6 +327,7 @@ void vlibc_free(void* ptr)
 
     release(h);
     vlibc_glue_unlock();
+    errno = saved;
 }
 
 void vlibc_free_sized(void* ptr, size_t size)
@@ -331,6 +337,7 @@ void vlibc_free_sized(void* ptr, size_t size)
         return;
     }
 
+    int saved = errno;
     vlibc_glue_lock();
     struct header* h = header_of(ptr);
 
@@ -341,6 +348,7 @@ void vlibc_free_sized(void* ptr, size_t size)
 
     release(h);
     vlibc_glue_unlock();
+    errno = saved;
 }
 
 void vlibc_free_aligned_sized(void* ptr, size_t alignment, size_t size)
@@ -350,6 +358,7 @@ void vlibc_free_aligned_sized(void* ptr, size_t alignment, size_t size)
         return;
     }
 
+    int saved = errno;
     vlibc_glue_lock();
     struct header* h = header_of(ptr);
     bool power = alignment != 0U && (alignment & (alignment - 1U)) == 0U;
@@ -361,6 +370,7 @@ void vlibc_free_aligned_sized(void* ptr, size_t alignment, size_t size)
 
     release(h);
     vlibc_glue_unlock();
+    errno = saved;
 }
 
 void* vlibc_realloc(void* ptr, size_t size)

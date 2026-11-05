@@ -20,6 +20,7 @@
 #endif
 
 #include <errno.h>
+#include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -462,6 +463,26 @@ static int run_vlibc_free_sized_aligned(void)
     return 0;                  // not reached
 }
 
+// The lock is released before the allocator aborts (alloc_core.c's misuse): a SIGABRT handler that allocates must not
+// deadlock.  The handler takes vlibc_malloc's lock and ends the program with status 7; a held lock would hang the run
+// (the harness's timeout fails it).
+static void abort_handler(int signal_number)
+{
+    (void)signal_number;
+    void* q = vlibc_malloc(8);
+    _Exit(q != NULL ? 7 : 8);
+}
+
+static int run_vlibc_abort_handler(void)
+{
+    signal(SIGABRT, abort_handler);
+    void* p = vlibc_malloc(100);
+    CHECK(p != NULL);
+    vlibc_free(p);
+    vlibc_free(p);  // the misuse: abort(), whose handler allocates
+    return 0;       // not reached
+}
+
 int main(int argc, char** argv)
 {
     if (argc != 2)
@@ -491,6 +512,10 @@ int main(int argc, char** argv)
     if (strcmp(argv[1], "free_null") == 0)
     {
         return run_free_null();
+    }
+    if (strcmp(argv[1], "vlibc_abort_handler") == 0)
+    {
+        return run_vlibc_abort_handler();
     }
     if (strcmp(argv[1], "vlibc_malloc") == 0)
     {
