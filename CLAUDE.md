@@ -14,7 +14,7 @@ Status: vlibc's half of cerastes milestone M4.5d1 is done (the layout, CMake, te
 trusted contracts for `abort`, `exit` and `_Exit`), and so is its half of M4.5d2a (cerastes decision 0047, the heap):
 trusted contracts for `malloc`, `calloc` and `free`, and so is its half of M4.5d2v (cerastes decision 0050): the
 allocator in `src/`, built as `libvlibc`, with run, stress and threaded tests under ASan/UBSan and TSan. `realloc` gets
-its contract in cerastes's M4.5e2. The string functions' implementations come with M4.6. cerastes's half of each milestone is
+its contract in cerastes's M8 (decision 0065 items 23 and 24). The string functions' implementations come with M4.6. cerastes's half of each milestone is
 separate: the driver's include order, the trust rule, the `third_party/vlibc` pin and the encoder. Check
 `../cerastes/plan.md` before assuming cerastes reads vlibc's contracts.
 
@@ -73,8 +73,12 @@ page glue stays trusted for good.
   - Inside the guard it does `#include_next <name.h>`, then `#include <cerastes.h>`, then redeclares the functions
     with their contracts. A header that the platform includes several times in partial modes (`__need_*`, as for
     `<stddef.h>`) would need the `#include_next` outside the guard, as libc++ does.
-  - Redeclarations use the C standard's signature with no attributes, no `extern "C"` and no `noexcept`. GCC 16 and
-    Clang 21 accept that after glibc 2.43, the macOS SDK, libc++ and libstdc++. Not even `[[noreturn]]`: in C++
+  - Redeclarations use the C standard's signature with no attributes and no `noexcept`, and (in C++) inside an
+    `extern "C" { ... }` under `__cplusplus`: libc++ 18 and 20's `<math.h>` includes `<stdlib.h>` inside its own
+    `extern "C++" { ... }`, where a plain redeclaration takes C++ linkage and EDG refuses it after the platform's C one
+    (#337; cerastes question 170). A block must not move a tagged line (cerastes cites the lines and columns), so the
+    opening three lines replace comment lines. GCC 16 and Clang 21 accept this after glibc 2.43, the macOS SDK, libc++
+    and libstdc++. Not even `[[noreturn]]`: in C++
     Clang rejects it when the platform's first declaration has only GNU `__attribute__((__noreturn__))`. "Never
     returns" is written `CERASTES_ENSURES(false)`. The one exception to "no attributes" is cerastes's marker macros
     (`CERASTES_REF_TO_UNINIT` on `malloc` and on `free`'s parameter), which expand to nothing for ordinary compilers.
@@ -87,7 +91,7 @@ page glue stays trusted for good.
     `extern "C" { ... }` under `__cplusplus` (no platform declaration gives it C linkage). Its contract is `<name>`'s,
     token for token apart from the name, under its own tag; cerastes's `vlibc_contracts.py` checks the pair (decision
     0048 item 2). A function implemented before its standard name has a contract (`vlibc_realloc` until cerastes's
-    M4.5e2) is declared without one and untagged (decision 0048, question 130).
+    M8, decision 0065 items 23 and 24) is declared without one and untagged (decision 0048, question 130).
 - `src/` holds the implementations, built as the static library `libvlibc` (CMake target `vlibc::vlibc`; `vlibc::shim`
   links it too). The allocator is `alloc_core.c`, portable C23 that defines the seven public functions and is written to
   be verified by cerastes later (no lock, no atomics, no POSIX, pointers only from `unsigned char *` arithmetic, its
@@ -136,7 +140,7 @@ header. Check with the owner before vlibc departs from it. In short:
 
 - **Trusted contracts vs verified implementations.** Functions that can't be written in C, or that cerastes can't
   verify, get a bodyless declaration with a trusted contract and a reason tag. This covers `malloc`, `calloc`,
-  `free` (declared, from cerastes M4.5d2a), `realloc` (from M4.5e2), `abort`, `exit` and `_Exit`. Functions that can be
+  `free` (declared, from cerastes M4.5d2a), `realloc` (from M8, cerastes decision 0065 items 23 and 24), `abort`, `exit` and `_Exit`. Functions that can be
   written in C (`strlen`, `memcpy`, `memcmp`, `strcmp` and their neighbours) get verified implementations in `src/`,
   named `vlibc_strlen`, `vlibc_memcpy` and so on, with the standard names' contracts. Those are built as `libvlibc`,
   which users may link. A program that calls the standard name gets the platform's implementation under the same
@@ -148,7 +152,7 @@ header. Check with the owner before vlibc departs from it. In short:
   - In verify mode the cerastes driver puts a shim directory first on the system include path (`--sys_include`), so
     a bare `#include <stdlib.h>` reaches vlibc.
   - Each shim has its own include guard and does `#include_next <stdlib.h>`. It then redeclares the functions with
-    their contracts *after* the system declaration. That order needs no `extern "C"` in C++.
+    their contracts *after* the system declaration. In C++ the redeclarations are inside `extern "C"` (see above).
   - The shim `#undef`s the macros that select `_FORTIFY_SOURCE` forms such as `__builtin___memcpy_chk`.
 - **Trust.** cerastes treats vlibc's directories as a library class, decided by path. They are not system
   directories, so inline helpers, predicates and pure functions in vlibc headers are verified like user code.

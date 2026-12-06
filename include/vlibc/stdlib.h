@@ -15,14 +15,14 @@
 #define VLIBC_STDLIB_H
 
 #include_next <stdlib.h>
-
+#include <stddef.h>  // size_t and NULL below, even when a program has made the platform's <stdlib.h> a no-op
 #include <cerastes.h>
 
-// "Never returns" is the contract's ensures(false) (0030 item 4), not [[noreturn]]: in C++ the first declaration must
-// carry [[noreturn]] if any does ([dcl.attr.noreturn]), and the platform's first declaration has only the GNU
-// __attribute__((__noreturn__)), which Clang does not count ("'noreturn' attribute does not appear on the first
-// declaration").  The platform's attribute already tells ordinary compilers.
-
+// extern "C", like the platform's declarations: libc++ 18 and 20 include <stdlib.h> from <math.h> inside an extern "C++" { },
+// where plain redeclarations would take C++ linkage and conflict with the platform's C linkage (EDG #337; cerastes question 170).
+#ifdef __cplusplus
+extern "C" {
+#endif
 // cerastes:trusted-contract vlibc: abort never returns (C23 7.24.4.1)
 void abort(void) CERASTES_ENSURES(false);
 
@@ -32,14 +32,14 @@ void exit(int status) CERASTES_ENSURES(false);
 // cerastes:trusted-contract vlibc: _Exit never returns (C23 7.24.4.5)
 void _Exit(int status) CERASTES_ENSURES(false);
 
-// size_t and NULL for the declarations below come from <stddef.h> as well as from the platform's <stdlib.h>, so they
-// are declared (and their contracts checked) even when a program has made the platform's header a no-op.
-#include <stddef.h>
+// Above, "never returns" is the contract's ensures(false) (0030 item 4), not [[noreturn]]: in C++ the first declaration must carry
+// [[noreturn]] if any does ([dcl.attr.noreturn]), and the platform's first has only the GNU __attribute__((__noreturn__)), which Clang
+// does not count ("'noreturn' attribute does not appear on the first declaration"); the platform's attribute already tells compilers.
 
 // The malloc family's contracts (malloc, calloc, free; cerastes decision 0047) are trusted until cerastes verifies the
-// allocator that vlibc's implementations will provide (cerastes's M4.5d2v); realloc gets its contract with cerastes's
-// M4.5e2.  Every identifier in a contract here is reserved (`__name` parameters, `__r`, `cerastes_*`) or NULL, false or
-// true, so that a program's macros cannot change what a contract says.
+// allocator that vlibc's implementations will provide (cerastes's M4.5d2v); realloc has no contract yet (cerastes decision
+// 0065 items 23 and 24: M8).  Every identifier in a contract here is reserved (`__name` parameters, `__r`, `cerastes_*`) or NULL,
+// false or true, so that a program's macros cannot change what a contract says.
 
 // cerastes:trusted-contract vlibc: malloc returns NULL or the start of a new allocation of size bytes, its contents indeterminate (C23 7.24.3.6)
 void* malloc(size_t __size) CERASTES_REF_TO_UNINIT CERASTES_ENSURES(__r, __r == NULL || cerastes_owns_block(__r, __size));
@@ -66,10 +66,10 @@ void free(void* __ptr CERASTES_REF_TO_UNINIT) CERASTES_REQUIRES(__ptr == NULL ||
 // - a NULL result for lack of memory sets errno to ENOMEM (POSIX.1-2024), and the frees leave errno unchanged.
 // vlibc_malloc, vlibc_calloc and vlibc_free carry malloc's, calloc's and free's contracts token for token, trusted until
 // cerastes verifies the allocator.  vlibc_realloc, vlibc_aligned_alloc, vlibc_free_sized and vlibc_free_aligned_sized
-// have no contract until their standard names have one (decision 0048 item 2; realloc's comes with cerastes's M4.5e2).
-#ifdef __cplusplus
-extern "C" {
-#endif
+// have no contract until their standard names have one (decision 0048 item 2; realloc's comes with cerastes's M8, decision 0065 items 23 and 24).
+// The vlibc_ names are in the same extern "C" block as the contracts above (libvlibc defines them with C linkage); the block
+// closes after the last of them.  Its `#ifdef __cplusplus` lines are the only conditionals besides the include guard (cerastes
+// scripts/vlibc_contracts.py reads every branch as live).
 
 // cerastes:trusted-contract vlibc: vlibc_malloc returns NULL or the start of a new allocation of size bytes in vlibc's heap, its contents indeterminate (C23 7.24.3.6)
 void* vlibc_malloc(size_t __size) CERASTES_REF_TO_UNINIT CERASTES_ENSURES(__r, __r == NULL || cerastes_owns_block(__r, __size));
