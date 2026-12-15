@@ -3,8 +3,8 @@
 #
 # vlibc: the C library's headers with cerastes contracts, and implementations under vlibc_ names (cerastes decisions
 # 0030 and 0048).  Two targets:
-# - vlibc::vlibc, the static library libvlibc (the allocator, from cerastes's M4.5d2v) with `#include <vlibc/stdlib.h>`
-#   (include/ on the path);
+# - vlibc::vlibc, the static library libvlibc (the allocator, from cerastes's M4.5d2v, and the <string.h> functions,
+#   from M4.6) with `#include <vlibc/stdlib.h>` and `#include <vlibc/string.h>` (include/ on the path);
 # - vlibc::shim, an interface target that also puts include/vlibc first, so a bare `#include <stdlib.h>` reaches
 #   vlibc's header, and links libvlibc.
 # Both put <cerastes.h> on the path from VLIBC_CERASTES_INCLUDE_DIR; vlibc never copies it (0030 item 1).
@@ -42,9 +42,10 @@ endif()
 
 find_package(Threads REQUIRED)
 
-# libvlibc: the implementations (cerastes M4.5d2v: the allocator).  alloc_core.c is portable C23; alloc_glue_posix.c is
-# the trusted POSIX glue (lock, errno, mmap).  Compiled as C and linked by C and C++ programs alike.
-add_library(vlibc STATIC src/alloc_core.c src/alloc_glue_posix.c)
+# libvlibc: the implementations (cerastes M4.5d2v: the allocator; M4.6: the <string.h> functions).  alloc_core.c and
+# string.c are portable C23; alloc_glue_posix.c is the trusted POSIX glue (lock, errno, mmap).  Compiled as C and linked
+# by C and C++ programs alike.
+add_library(vlibc STATIC src/alloc_core.c src/alloc_glue_posix.c src/string.c)
 add_library(vlibc::vlibc ALIAS vlibc)
 target_include_directories(vlibc PUBLIC "${PROJECT_SOURCE_DIR}/include" "${VLIBC_CERASTES_INCLUDE_DIR}")
 target_compile_features(vlibc PUBLIC c_std_23 cxx_std_20)

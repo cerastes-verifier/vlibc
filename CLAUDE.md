@@ -14,8 +14,11 @@ Status: vlibc's half of cerastes milestone M4.5d1 is done (the layout, CMake, te
 trusted contracts for `abort`, `exit` and `_Exit`), and so is its half of M4.5d2a (cerastes decision 0047, the heap):
 trusted contracts for `malloc`, `calloc` and `free`, and so is its half of M4.5d2v (cerastes decision 0050): the
 allocator in `src/`, built as `libvlibc`, with run, stress and threaded tests under ASan/UBSan and TSan. `realloc` gets
-its contract in cerastes's M8 (decision 0065 items 23 and 24). The string functions' implementations come with M4.6. cerastes's half of each milestone is
-separate: the driver's include order, the trust rule, the `third_party/vlibc` pin and the encoder. Check
+its contract in cerastes's M8 (decision 0065 items 23 and 24). vlibc's half of M4.6 (`<string.h>`) is on the branch
+`m4.6-string`, not yet on `main`: `<vlibc/string.h>` with draft contracts on `memcpy`, `memset`, `memcmp`, `strlen`,
+`strcmp` and `strcpy` and on their `vlibc_` twins, the six implementations in `src/string.c`, and their run tests.
+cerastes's record 0075 fixes the contracts and its M4.6 adds the loop annotations; then the branch reaches `main`.
+cerastes's half of each milestone is separate: the driver's include order, the trust rule, the `third_party/vlibc` pin and the encoder. Check
 `../cerastes/plan.md` before assuming cerastes reads vlibc's contracts.
 
 The owner's directive (2026-11-03, cerastes questions 121 and 122): vlibc holds complete implementations of the
@@ -82,6 +85,13 @@ page glue stays trusted for good.
     Clang rejects it when the platform's first declaration has only GNU `__attribute__((__noreturn__))`. "Never
     returns" is written `CERASTES_ENSURES(false)`. The one exception to "no attributes" is cerastes's marker macros
     (`CERASTES_REF_TO_UNINIT` on `malloc` and on `free`'s parameter), which expand to nothing for ordinary compilers.
+  - A standard name that a platform defines as a function-like macro is redeclared in parentheses, which no
+    function-like macro expands: `void* (memcpy)(...)`. In C the macOS SDK's `<string.h>` makes `memcpy`, `memset` and
+    `strcpy` macros whenever `_FORTIFY_SOURCE > 0`, and its `<_types.h>` defaults that to 2. glibc's fortified forms
+    are inline functions and need nothing. The header has no `#undef`.
+  - The helper functions that contracts apply (`<string.h>`'s `__vlibc_byte_same` and its neighbours: `CERASTES_PURE`,
+    reserved names) are the only function bodies in a header. With an ordinary compiler they are inline functions that
+    no program calls.
   - Every identifier in a contract (the arguments of `CERASTES_REQUIRES` and `CERASTES_ENSURES`) is reserved or `NULL`,
     `false` or `true`: parameters are named `__name`, the result binder is `__r`, and the specification functions are
     `cerastes_*` (`cerastes_owns_block`, `cerastes_zeroed`). A program's macro over an ordinary name could otherwise
@@ -97,9 +107,16 @@ page glue stays trusted for good.
   be verified by cerastes later (no lock, no atomics, no POSIX, pointers only from `unsigned char *` arithmetic, its
   invariants as comments), over the trusted glue `alloc_glue.h`/`alloc_glue_posix.c` (`mmap`/`munmap`, the page size,
   `errno`, one `pthread_mutex_t`). The glue's functions are named `vlibc_glue_*`: private, declared only in `src/`.
+  `string.c` holds the six `<string.h>` functions, written for cerastes to verify: index loops over a `size_t`, each
+  `void*` parameter converted once to a plain `char` pointer, no conversion that changes a value (the `unsigned char` of
+  a byte is computed), no `return` inside a loop, no call of a platform function, and each loop's invariant as a
+  comment above it. At `-O2` without sanitizers GCC compiles `vlibc_memset` and `vlibc_strlen`, and Clang
+  `vlibc_strlen`, to calls of the platform's functions; the Debug and sanitizer configurations run the loops.
 - `test/CMakeLists.txt` finds every header in `include/vlibc` by itself. It compiles each one in five forms: alone,
   after the platform header, before it, through the shim, and (C++, libc++) through `<c<name>>`. Run tests for a new
-  header's functions are written by hand (`test/stdlib_run.c`, `test/expect_end.cmake`).
+  header's functions are written by hand (`test/stdlib_run.c`, `test/string_run.c`, `test/expect_end.cmake`).
+  `string_run.<form>.<lang>` is built from two translation units, `string_run.c` and `string_standard.c`, so that the
+  header's inline helpers are checked to link from two.
 
 ## Code style
 
@@ -187,7 +204,9 @@ The milestones that fill vlibc are in `../cerastes/plan.md`:
   encoder's table.
 - M4.5d2a: the contracts of `malloc`, `calloc` and `free` (the heap in the encoder); M4.5d2v: the allocator under
   `vlibc_` names (decision 0048); M4.5d2b: owning locals, globals and fields.
-- M4.6: `<string.h>`'s contracts, and `vlibc_strlen`, `vlibc_memcpy`, `vlibc_memcmp`, `vlibc_strcmp`.
+- M4.6: `<string.h>`'s contracts on `strlen`, `memcpy`, `memcmp`, `strcmp`, `strcpy` and `memset` (the owner's
+  answer 584), and their implementations `vlibc_strlen`, `vlibc_memcpy`, `vlibc_memcmp`, `vlibc_strcmp`,
+  `vlibc_strcpy` and `vlibc_memset` in `src/string.c`.
 
 ## Cerastes annotations
 
