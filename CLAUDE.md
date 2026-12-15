@@ -88,7 +88,8 @@ page glue stays trusted for good.
   - A standard name that a platform defines as a function-like macro is redeclared in parentheses, which no
     function-like macro expands: `void* (memcpy)(...)`. In C the macOS SDK's `<string.h>` makes `memcpy`, `memset` and
     `strcpy` macros whenever `_FORTIFY_SOURCE > 0`, and its `<_types.h>` defaults that to 2. glibc's fortified forms
-    are inline functions and need nothing. The header has no `#undef`.
+    are inline functions and need nothing. The header has no `#undef`: for `<string.h>`, the Design section's "the shim
+    `#undef`s the macros that select `_FORTIFY_SOURCE` forms" is open until cerastes's M4.6 (its Part V) settles it.
   - The helper functions that contracts apply (`<string.h>`'s `__vlibc_byte_same` and its neighbours: `CERASTES_PURE`,
     reserved names) are the only function bodies in a header. With an ordinary compiler they are inline functions that
     no program calls.

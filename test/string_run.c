@@ -415,7 +415,8 @@ static int run_vlibc_strcpy(void)
         // Both exact fit: a byte read past the source's terminator or written past the destination's is caught.
         unsigned char* src = make(n + 1U);
         unsigned char* dst = make(n + 1U);
-        CHECK(src != NULL && dst != NULL);
+        unsigned char* ref = make(n + 1U);
+        CHECK(src != NULL && dst != NULL && ref != NULL);
         for (size_t i = 0U; i < n; ++i)
         {
             src[i] = nonzero_byte(i, k);
@@ -424,12 +425,17 @@ static int run_vlibc_strcpy(void)
         for (size_t i = 0U; i <= n; ++i)
         {
             dst[i] = 0x55U;
+            ref[i] = 0x55U;
         }
         char* r = vlibc_strcpy((char*)dst, (const char*)src);
         CHECK(r == (char*)dst);
         CHECK(memcmp(dst, src, n + 1U) == 0);
         CHECK(dst[n] == 0U);
         CHECK(strlen((const char*)dst) == n);
+        // the platform's strcpy on the same input writes the same bytes
+        CHECK(strcpy((char*)ref, (const char*)src) == (char*)ref);
+        CHECK(memcmp(dst, ref, n + 1U) == 0);
+        free(ref);
 
         unsigned char* big = make(n + 1U + 2U * guard);
         CHECK(big != NULL);
