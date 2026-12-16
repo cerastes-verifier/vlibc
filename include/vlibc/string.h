@@ -54,7 +54,7 @@ CERASTES_PURE bool __vlibc_bytes_equal(const char* __a, const char* __b, size_t 
 // (EDG #167, cerastes decision 0075 item 12), and C accepts the cast.
 
 // cerastes:trusted-contract vlibc: memcpy copies n bytes from src to dest, which do not overlap, and returns dest (C23 7.26.2.1)
-void* (memcpy)(void* __dest CERASTES_MUST_INIT, const void* __src, size_t __n) CERASTES_REQUIRES(cerastes_owns_range(__dest, __n) && cerastes_reads_range(__src, __n)) CERASTES_ENSURES(__r, cerastes_owns_range(__dest, __n) && cerastes_reads_range(__src, __n) && cerastes_forall(__vlibc_byte_same, (char*)__dest, (const char*)__src, 0, __n) && __r == __dest);
+void* (memcpy)(void* __dest CERASTES_MUST_INIT, const void* __src, size_t __n) CERASTES_REQUIRES(cerastes_owns_range(__dest, __n) && cerastes_reads_range(__src, __n)) CERASTES_ENSURES(__r, cerastes_owns_range(__dest, __n) && cerastes_reads_range(__src, __n) && cerastes_forall(__vlibc_byte_same, (char*)__dest, (const char*)__src, (size_t)0, __n) && __r == __dest);
 
 // cerastes:trusted-contract vlibc: memset stores c, converted to unsigned char, in each of the n bytes of s and returns s (C23 7.26.6.1)
 void* (memset)(void* __s CERASTES_MUST_INIT, int __c, size_t __n) CERASTES_REQUIRES(-128 <= __c && __c <= 255 && cerastes_owns_range(__s, __n)) CERASTES_ENSURES(__r, cerastes_owns_range(__s, __n) && cerastes_forall(__vlibc_byte_is, (char*)__s, __c, __n) && __r == __s);
@@ -69,7 +69,7 @@ size_t strlen(const char* __s) CERASTES_REQUIRES(cerastes_string(__s)) CERASTES_
 int strcmp(const char* __s1, const char* __s2) CERASTES_REQUIRES(cerastes_string(__s1) && cerastes_string(__s2)) CERASTES_ENSURES(__r, cerastes_string(__s1) && cerastes_string(__s2) && (__r == 0) == (cerastes_strlen(__s1) == cerastes_strlen(__s2) && __vlibc_bytes_equal(__s1, __s2, 0, cerastes_strlen(__s1))));
 
 // cerastes:trusted-contract vlibc: strcpy copies the string src with its terminating zero to dest, which does not overlap it, and returns dest (C23 7.26.2.4)
-char* (strcpy)(char* __dest CERASTES_MUST_INIT, const char* __src) CERASTES_REQUIRES(cerastes_string(__src) && cerastes_owns_range(__dest, cerastes_strlen(__src) + 1)) CERASTES_ENSURES(__r, cerastes_string(__src) && cerastes_owns_range(__dest, cerastes_strlen(__src) + 1) && cerastes_forall(__vlibc_byte_same, __dest, __src, 0, cerastes_strlen(__src) + 1) && __dest[cerastes_strlen(__src)] == 0 && __r == __dest);
+char* (strcpy)(char* __dest CERASTES_MUST_INIT, const char* __src) CERASTES_REQUIRES(cerastes_string(__src) && cerastes_owns_range(__dest, cerastes_strlen(__src) + 1)) CERASTES_ENSURES(__r, cerastes_string(__src) && cerastes_owns_range(__dest, cerastes_strlen(__src) + 1) && cerastes_forall(__vlibc_byte_same, __dest, __src, (size_t)0, cerastes_strlen(__src) + 1) && __dest[cerastes_strlen(__src)] == 0 && __r == __dest);
 
 // vlibc's implementations (cerastes decisions 0046 and 0048): the six functions above under vlibc_ names, defined in
 // libvlibc (src/string.c), with their standard names' contracts token for token, which cerastes will verify them
@@ -77,7 +77,7 @@ char* (strcpy)(char* __dest CERASTES_MUST_INIT, const char* __src) CERASTES_REQU
 // platform function.
 
 // cerastes:trusted-contract vlibc: vlibc_memcpy copies n bytes from src to dest, which do not overlap, and returns dest (C23 7.26.2.1)
-void* vlibc_memcpy(void* __dest CERASTES_MUST_INIT, const void* __src, size_t __n) CERASTES_REQUIRES(cerastes_owns_range(__dest, __n) && cerastes_reads_range(__src, __n)) CERASTES_ENSURES(__r, cerastes_owns_range(__dest, __n) && cerastes_reads_range(__src, __n) && cerastes_forall(__vlibc_byte_same, (char*)__dest, (const char*)__src, 0, __n) && __r == __dest);
+void* vlibc_memcpy(void* __dest CERASTES_MUST_INIT, const void* __src, size_t __n) CERASTES_REQUIRES(cerastes_owns_range(__dest, __n) && cerastes_reads_range(__src, __n)) CERASTES_ENSURES(__r, cerastes_owns_range(__dest, __n) && cerastes_reads_range(__src, __n) && cerastes_forall(__vlibc_byte_same, (char*)__dest, (const char*)__src, (size_t)0, __n) && __r == __dest);
 
 // cerastes:trusted-contract vlibc: vlibc_memset stores c, converted to unsigned char, in each of the n bytes of s and returns s (C23 7.26.6.1)
 void* vlibc_memset(void* __s CERASTES_MUST_INIT, int __c, size_t __n) CERASTES_REQUIRES(-128 <= __c && __c <= 255 && cerastes_owns_range(__s, __n)) CERASTES_ENSURES(__r, cerastes_owns_range(__s, __n) && cerastes_forall(__vlibc_byte_is, (char*)__s, __c, __n) && __r == __s);
@@ -92,7 +92,7 @@ size_t vlibc_strlen(const char* __s) CERASTES_REQUIRES(cerastes_string(__s)) CER
 int vlibc_strcmp(const char* __s1, const char* __s2) CERASTES_REQUIRES(cerastes_string(__s1) && cerastes_string(__s2)) CERASTES_ENSURES(__r, cerastes_string(__s1) && cerastes_string(__s2) && (__r == 0) == (cerastes_strlen(__s1) == cerastes_strlen(__s2) && __vlibc_bytes_equal(__s1, __s2, 0, cerastes_strlen(__s1))));
 
 // cerastes:trusted-contract vlibc: vlibc_strcpy copies the string src with its terminating zero to dest, which does not overlap it, and returns dest (C23 7.26.2.4)
-char* vlibc_strcpy(char* __dest CERASTES_MUST_INIT, const char* __src) CERASTES_REQUIRES(cerastes_string(__src) && cerastes_owns_range(__dest, cerastes_strlen(__src) + 1)) CERASTES_ENSURES(__r, cerastes_string(__src) && cerastes_owns_range(__dest, cerastes_strlen(__src) + 1) && cerastes_forall(__vlibc_byte_same, __dest, __src, 0, cerastes_strlen(__src) + 1) && __dest[cerastes_strlen(__src)] == 0 && __r == __dest);
+char* vlibc_strcpy(char* __dest CERASTES_MUST_INIT, const char* __src) CERASTES_REQUIRES(cerastes_string(__src) && cerastes_owns_range(__dest, cerastes_strlen(__src) + 1)) CERASTES_ENSURES(__r, cerastes_string(__src) && cerastes_owns_range(__dest, cerastes_strlen(__src) + 1) && cerastes_forall(__vlibc_byte_same, __dest, __src, (size_t)0, cerastes_strlen(__src) + 1) && __dest[cerastes_strlen(__src)] == 0 && __r == __dest);
 
 #ifdef __cplusplus
 }
