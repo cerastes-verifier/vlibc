@@ -15,9 +15,10 @@ trusted contracts for `abort`, `exit` and `_Exit`), and so is its half of M4.5d2
 trusted contracts for `malloc`, `calloc` and `free`, and so is its half of M4.5d2v (cerastes decision 0050): the
 allocator in `src/`, built as `libvlibc`, with run, stress and threaded tests under ASan/UBSan and TSan. `realloc` gets
 its contract in cerastes's M8 (decision 0065 items 23 and 24). vlibc's half of M4.6 (`<string.h>`) is on the branch
-`m4.6-string`, not yet on `main`: `<vlibc/string.h>` with draft contracts on `memcpy`, `memset`, `memcmp`, `strlen`,
-`strcmp` and `strcpy` and on their `vlibc_` twins, the six implementations in `src/string.c`, and their run tests.
-cerastes's record 0075 fixes the contracts and its M4.6 adds the loop annotations; then the branch reaches `main`.
+`m4.6-v` (from `m4.6-string`), not yet on `main`: `<vlibc/string.h>` with cerastes's record 0075 item 14 contracts on
+`memcpy`, `memset`, `memcmp`, `strlen`, `strcmp` and `strcpy` and on their `vlibc_` twins, the six implementations in
+`src/string.c`, and their run tests. cerastes's M4.6 adds the loop annotations (record 0075 item 15); then the branch
+reaches `main`.
 cerastes's half of each milestone is separate: the driver's include order, the trust rule, the `third_party/vlibc` pin and the encoder. Check
 `../cerastes/plan.md` before assuming cerastes reads vlibc's contracts.
 
@@ -88,8 +89,10 @@ page glue stays trusted for good.
   - A standard name that a platform defines as a function-like macro is redeclared in parentheses, which no
     function-like macro expands: `void* (memcpy)(...)`. In C the macOS SDK's `<string.h>` makes `memcpy`, `memset` and
     `strcpy` macros whenever `_FORTIFY_SOURCE > 0`, and its `<_types.h>` defaults that to 2. glibc's fortified forms
-    are inline functions and need nothing. The header has no `#undef`: for `<string.h>`, the Design section's "the shim
-    `#undef`s the macros that select `_FORTIFY_SOURCE` forms" is open until cerastes's M4.6 (its Part V) settles it.
+    are inline functions and need nothing. The header has no `#undef` (cerastes's M4.6, record 0075 item 14, P93 (b):
+    glibc declares none of the six with an asm label or a redirect, the parenthesized names cover macOS, and cerastes's
+    driver refuses `-D_FORTIFY_SOURCE`), so the Design section's "the shim `#undef`s the macros that select
+    `_FORTIFY_SOURCE` forms" does not apply to `<string.h>`.
   - The helper functions that contracts apply (`<string.h>`'s `__vlibc_byte_same` and its neighbours: `CERASTES_PURE`,
     reserved names) are the only function bodies in a header. With an ordinary compiler they are inline functions that
     no program calls.
@@ -171,7 +174,8 @@ header. Check with the owner before vlibc departs from it. In short:
     a bare `#include <stdlib.h>` reaches vlibc.
   - Each shim has its own include guard and does `#include_next <stdlib.h>`. It then redeclares the functions with
     their contracts *after* the system declaration. In C++ the redeclarations are inside `extern "C"` (see above).
-  - The shim `#undef`s the macros that select `_FORTIFY_SOURCE` forms such as `__builtin___memcpy_chk`.
+  - The shim `#undef`s the macros that select `_FORTIFY_SOURCE` forms such as `__builtin___memcpy_chk`. (Not for
+    `<string.h>`: no `#undef`, the parenthesized names instead; see Layout.)
 - **Trust.** cerastes treats vlibc's directories as a library class, decided by path. They are not system
   directories, so inline helpers, predicates and pure functions in vlibc headers are verified like user code.
   - The names vlibc covers are reserved, and so are the `vlibc_` names it declares with a contract. Their contract
