@@ -17,8 +17,8 @@ allocator in `src/`, built as `libvlibc`, with run, stress and threaded tests un
 its contract in cerastes's M8 (decision 0065 items 23 and 24). vlibc's half of M4.6 (`<string.h>`) is on the branch
 `m4.6-v` (from `m4.6-string`), not yet on `main`: `<vlibc/string.h>` with cerastes's record 0075 item 14 contracts on
 `memcpy`, `memset`, `memcmp`, `strlen`, `strcmp` and `strcpy` and on their `vlibc_` twins, the six implementations in
-`src/string.c`, and their run tests. cerastes's M4.6 adds the loop annotations (record 0075 item 15); then the branch
-reaches `main`.
+`src/string.c` (with its loop annotations: a `CERASTES_INVARIANT` and a `CERASTES_DECREASES` above each loop), and their run
+tests. cerastes's M4.6 verifies the bodies as vlibc source files (record 0075 item 15); then the branch reaches `main`.
 cerastes's half of each milestone is separate: the driver's include order, the trust rule, the `third_party/vlibc` pin and the encoder. Check
 `../cerastes/plan.md` before assuming cerastes reads vlibc's contracts.
 
@@ -111,10 +111,11 @@ page glue stays trusted for good.
   be verified by cerastes later (no lock, no atomics, no POSIX, pointers only from `unsigned char *` arithmetic, its
   invariants as comments), over the trusted glue `alloc_glue.h`/`alloc_glue_posix.c` (`mmap`/`munmap`, the page size,
   `errno`, one `pthread_mutex_t`). The glue's functions are named `vlibc_glue_*`: private, declared only in `src/`.
-  `string.c` holds the six `<string.h>` functions, written for cerastes to verify: index loops over a `size_t`, each
-  `void*` parameter converted once to a plain `char` pointer, no conversion that changes a value (the `unsigned char` of
-  a byte is computed), no `return` inside a loop, no call of a platform function, and each loop's invariant as a
-  comment above it. At `-O2` without sanitizers GCC compiles `vlibc_memset` and `vlibc_strlen`, and Clang
+  `string.c` holds the six `<string.h>` functions, written for cerastes to verify: index loops over a `size_t`
+  declared before the loop (an annotation is read before the loop's own declarations), each `void*` parameter converted
+  once to a plain `char` pointer, no conversion that changes a value (the `unsigned char` of a byte is computed), no
+  `return` inside a loop, no call of a platform function, and each loop's invariant as a comment above it and as
+  `CERASTES_INVARIANT` and `CERASTES_DECREASES` (nothing in an ordinary compiler). At `-O2` without sanitizers GCC compiles `vlibc_memset` and `vlibc_strlen`, and Clang
   `vlibc_strlen`, to calls of the platform's functions; the Debug and sanitizer configurations run the loops.
 - `test/CMakeLists.txt` finds every header in `include/vlibc` by itself. It compiles each one in five forms: alone,
   after the platform header, before it, through the shim, and (C++, libc++) through `<c<name>>`. Run tests for a new
