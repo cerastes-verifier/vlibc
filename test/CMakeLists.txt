@@ -5,7 +5,8 @@
 # - Every header in include/vlibc compiles as C23 and as C++20 (cerastes decision 0030 item 5): on its own, after and
 #   before the platform's header, and through the shim directory, where a bare #include must reach vlibc's header.
 #   These are build targets: a header that fails breaks the build.
-# - Programs call each function and ctest checks how they end (expect_end.cmake).
+# - GoogleTest programs call each function.  The cases are compiled as C and as C++ (<header>_run.c); the TEST()s that run
+#   them are C++ (<header>_test.cpp).
 
 # One translation unit per form, header and language, written into the build tree.
 set(form_alone [=[
@@ -69,96 +70,55 @@ target_link_libraries(vlibc_headers PRIVATE vlibc)
 add_library(vlibc_headers_shim OBJECT ${shim_sources})
 target_link_libraries(vlibc_headers_shim PRIVATE vlibc_shim)
 
-# vlibc_expect_end(<test> <program> <argument> <end>): <end> is an exit status, or `abort` for SIGABRT.  The sanitizer
-# runtimes read their options from the environment: a stack trace for undefined behaviour, and a ThreadSanitizer report
-# ends the program (the configs of scripts/check.sh with VLIBC_SANITIZE).  TIMEOUT: the stress runs take seconds, a hang
-# (a deadlocked lock) must not take CI's minutes.
-function(vlibc_expect_end test program argument end)
-  add_test(NAME "${test}"
-           COMMAND "${CMAKE_COMMAND}" "-DPROGRAM=$<TARGET_FILE:${program}>" "-DARGUMENT=${argument}"
-                   "-DEXPECTED=${end}" -P "${CMAKE_CURRENT_SOURCE_DIR}/expect_end.cmake")
-  set_tests_properties("${test}" PROPERTIES
-                       ENVIRONMENT "UBSAN_OPTIONS=print_stacktrace=1;TSAN_OPTIONS=halt_on_error=1"
-                       TIMEOUT 120)
+include(GoogleTest)
+vlibc_require_googletest()
+
+# test_main.cpp, once for every test program.
+add_library(vlibc_test_main STATIC test_main.cpp)
+target_include_directories(vlibc_test_main PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
+target_link_libraries(vlibc_test_main PUBLIC GTest::gtest)
+
+# vlibc_add_test(<program> FORM <explicit|shim> LANG <c|cpp> TESTS <file.cpp> CASES <file.c>...): the program
+# <program>.<form>.<lang>, whose cases are compiled as <lang>, and a ctest test <suite>.<name>.<form>.<lang> for each
+# TEST(<suite>, <name>) in <file.cpp>.  Each ctest test is a process of its own.  A new TEST() needs no change here.
+#
+# The sanitizer runtimes read their options from the environment: a stack trace for undefined behaviour, and a
+# ThreadSanitizer report ends the program (the configs of scripts/check.sh with VLIBC_SANITIZE).  TIMEOUT: the stress runs
+# take seconds, a hang (a deadlocked lock) must not take CI's minutes.
+function(vlibc_add_test name)
+  cmake_parse_arguments(PARSE_ARGV 1 arg "" "FORM;LANG;TESTS" "CASES")
+  set(program "${name}.${arg_FORM}.${arg_LANG}")
+  set(sources)
+  foreach(case IN LISTS arg_CASES)
+    if(arg_LANG STREQUAL "cpp")
+      cmake_path(GET case STEM stem)
+      configure_file("${case}" "${stem}.cpp" COPYONLY)
+      set(case "${CMAKE_CURRENT_BINARY_DIR}/${stem}.cpp")
+    endif()
+    list(APPEND sources "${case}")
+  endforeach()
+  add_executable("${program}" "${arg_TESTS}" ${sources})
+  target_link_libraries("${program}" PRIVATE vlibc_test_main Threads::Threads)
+  if(arg_FORM STREQUAL "shim")
+    target_link_libraries("${program}" PRIVATE vlibc_shim)
+    target_compile_definitions("${program}" PRIVATE VLIBC_TEST_SHIM)
+  else()
+    target_link_libraries("${program}" PRIVATE vlibc)
+  endif()
+  gtest_discover_tests("${program}"
+                       TEST_SUFFIX ".${arg_FORM}.${arg_LANG}"
+                       DISCOVERY_MODE PRE_TEST
+                       DISCOVERY_TIMEOUT 60
+                       PROPERTIES TIMEOUT 120
+                                  ENVIRONMENT "UBSAN_OPTIONS=print_stacktrace=1\\;TSAN_OPTIONS=halt_on_error=1")
 endfunction()
 
-# <stdlib.h>: each program is built from stdlib_run.c as C and as C++, through <vlibc/stdlib.h> and through the shim.
-configure_file(stdlib_run.c stdlib_run.cpp COPYONLY)
+# string_run.c and string_standard.c are two translation units that include the header, so its inline helpers are checked
+# to link from two.  The allocator under load (stdlib_stress.c) runs in the explicit form only.
 foreach(lang IN ITEMS c cpp)
-  if(lang STREQUAL "c")
-    set(source stdlib_run.c)
-  else()
-    set(source "${CMAKE_CURRENT_BINARY_DIR}/stdlib_run.cpp")
-  endif()
   foreach(form IN ITEMS explicit shim)
-    set(program "stdlib_run.${form}.${lang}")
-    add_executable("${program}" "${source}")
-    if(form STREQUAL "shim")
-      target_link_libraries("${program}" PRIVATE vlibc_shim)
-      target_compile_definitions("${program}" PRIVATE VLIBC_TEST_SHIM)
-    else()
-      target_link_libraries("${program}" PRIVATE vlibc)
-    endif()
-    vlibc_expect_end("stdlib.abort.${form}.${lang}" "${program}" abort abort)
-    vlibc_expect_end("stdlib.exit.${form}.${lang}" "${program}" exit 3)
-    vlibc_expect_end("stdlib._Exit.${form}.${lang}" "${program}" _Exit 4)
-    vlibc_expect_end("stdlib.malloc.${form}.${lang}" "${program}" malloc 0)
-    vlibc_expect_end("stdlib.calloc.${form}.${lang}" "${program}" calloc 0)
-    vlibc_expect_end("stdlib.free.${form}.${lang}" "${program}" free_null 0)
-    # vlibc's allocator (cerastes decision 0048): every function, and the misuse that aborts.
-    foreach(function IN ITEMS malloc calloc realloc aligned_alloc free free_sized free_aligned_sized)
-      vlibc_expect_end("stdlib.vlibc_${function}.${form}.${lang}" "${program}" "vlibc_${function}" 0)
-    endforeach()
-    foreach(misuse IN ITEMS free_twice free_sized_wrong free_aligned_sized_wrong free_aligned_sized_wrong_size
-                            free_sized_aligned)
-      vlibc_expect_end("stdlib.vlibc_${misuse}.${form}.${lang}" "${program}" "vlibc_${misuse}" abort)
-    endforeach()
-    # The allocator releases its lock before it aborts: a SIGABRT handler that allocates ends the program with status 7.
-    vlibc_expect_end("stdlib.vlibc_abort_handler.${form}.${lang}" "${program}" vlibc_abort_handler 7)
+    vlibc_add_test(stdlib_run FORM ${form} LANG ${lang} TESTS stdlib_test.cpp CASES stdlib_run.c)
+    vlibc_add_test(string_run FORM ${form} LANG ${lang} TESTS string_test.cpp CASES string_run.c string_standard.c)
   endforeach()
-endforeach()
-
-# The allocator under load (explicit form only): `stress` is one thread against a shadow model of 4096 blocks; `threads`
-# is 8 threads, each with its own blocks, one in eight operations handing a block to another thread through a mailbox
-# (stdlib_stress.c).  Linked with Threads::Threads for pthread_create and the mailbox's mutex.
-configure_file(stdlib_stress.c stdlib_stress.cpp COPYONLY)
-foreach(lang IN ITEMS c cpp)
-  if(lang STREQUAL "c")
-    set(source stdlib_stress.c)
-  else()
-    set(source "${CMAKE_CURRENT_BINARY_DIR}/stdlib_stress.cpp")
-  endif()
-  set(program "stdlib_stress.explicit.${lang}")
-  add_executable("${program}" "${source}")
-  target_link_libraries("${program}" PRIVATE vlibc Threads::Threads)
-  foreach(case IN ITEMS stress threads)
-    vlibc_expect_end("stdlib.${case}.explicit.${lang}" "${program}" "${case}" 0)
-  endforeach()
-endforeach()
-
-# <string.h>: each program is built from string_run.c and string_standard.c (a second translation unit that includes the
-# header too, and calls the standard names) as C and as C++, through <vlibc/string.h> and through the shim.  The cases
-# are vlibc's six implementations and `standard`.
-configure_file(string_run.c string_run.cpp COPYONLY)
-configure_file(string_standard.c string_standard.cpp COPYONLY)
-foreach(lang IN ITEMS c cpp)
-  if(lang STREQUAL "c")
-    set(sources string_run.c string_standard.c)
-  else()
-    set(sources "${CMAKE_CURRENT_BINARY_DIR}/string_run.cpp" "${CMAKE_CURRENT_BINARY_DIR}/string_standard.cpp")
-  endif()
-  foreach(form IN ITEMS explicit shim)
-    set(program "string_run.${form}.${lang}")
-    add_executable("${program}" ${sources})
-    if(form STREQUAL "shim")
-      target_link_libraries("${program}" PRIVATE vlibc_shim)
-      target_compile_definitions("${program}" PRIVATE VLIBC_TEST_SHIM)
-    else()
-      target_link_libraries("${program}" PRIVATE vlibc)
-    endif()
-    foreach(function IN ITEMS strlen memcpy memcmp strcmp strcpy memset)
-      vlibc_expect_end("string.vlibc_${function}.${form}.${lang}" "${program}" "vlibc_${function}" 0)
-    endforeach()
-    vlibc_expect_end("string.standard.${form}.${lang}" "${program}" standard 0)
-  endforeach()
+  vlibc_add_test(stdlib_stress FORM explicit LANG ${lang} TESTS stress_test.cpp CASES stdlib_stress.c)
 endforeach()

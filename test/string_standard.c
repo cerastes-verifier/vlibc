@@ -1,10 +1,10 @@
 // Part of vlibc, under the Apache License v2.0 with LLVM Exceptions or the Boost Software License 1.0.
 // SPDX-License-Identifier: BSL-1.0 OR Apache-2.0 WITH LLVM-exception
 //
-// The second translation unit of string_run: it includes the same header as string_run.c (so a program of two
-// translation units that both include <vlibc/string.h>, with its inline helpers, must compile and link) and calls the
-// six standard names, which are the platform's functions under vlibc's contracts: directly (in C on macOS, memcpy,
-// memset and strcpy are the SDK's fortify macros) and through pointers.
+// The case of the standard names, in a translation unit of its own: it includes the same header as string_run.c (so a
+// program of two translation units that both include <vlibc/string.h>, with its inline helpers, must compile and link)
+// and calls the six standard names, which are the platform's functions under vlibc's contracts: directly (in C on
+// macOS, memcpy, memset and strcpy are the SDK's fortify macros) and through pointers.
 
 #ifdef VLIBC_TEST_SHIM
 #include <string.h>
@@ -15,22 +15,12 @@
 #include <vlibc/string.h>
 #endif
 
-#include <stdio.h>
 #include <stdlib.h>
 
-int run_standard(void);
+#include "check.h"
+#include "string_run.h"
 
-#define CHECK(cond)                                                                  \
-    do                                                                               \
-    {                                                                                \
-        if (!(cond))                                                                 \
-        {                                                                            \
-            fprintf(stderr, "%s:%d: check failed: %s\n", __FILE__, __LINE__, #cond); \
-            return EXIT_FAILURE;                                                     \
-        }                                                                            \
-    } while (0)
-
-int run_standard(void)
+void run_standard(void)
 {
     // strlen
     CHECK(strlen("") == 0U);
@@ -108,5 +98,4 @@ int run_standard(void)
     CHECK(compare_strings(other, buffer) < 0);
     free(other);
     free(buffer);
-    return 0;
 }

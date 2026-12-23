@@ -1,12 +1,12 @@
 // Part of vlibc, under the Apache License v2.0 with LLVM Exceptions or the Boost Software License 1.0.
 // SPDX-License-Identifier: BSL-1.0 OR Apache-2.0 WITH LLVM-exception
 //
-// Calls the vlibc_ <string.h> function that its argument names, or (`standard`, in string_standard.c) the standard
-// names; test/CMakeLists.txt checks that the program ends with exit status 0.  Each result is checked against a stated
-// value and against the platform's function on the same input (for memcmp and strcmp only the sign).  Every buffer
-// whose bounds matter comes from the platform's malloc at its exact size, so the sanitizer configurations catch one
-// byte read or written too many.  Built as C and as C++, through <vlibc/string.h> and (VLIBC_TEST_SHIM) through the
-// shim directory.  The program is two translation units that both include the header.
+// The cases of the vlibc_ <string.h> functions, one function each; string_test.cpp runs them, and `standard` in
+// string_standard.c, under GoogleTest.  Each result is checked against a stated value and against the platform's
+// function on the same input (for memcmp and strcmp only the sign).  Every buffer whose bounds matter comes from the
+// platform's malloc at its exact size, so the sanitizer configurations catch one byte read or written too many.  Built
+// as C and as C++, through <vlibc/string.h> and (VLIBC_TEST_SHIM) through the shim directory.  The two case files are
+// two translation units that both include the header.
 
 #ifdef VLIBC_TEST_SHIM
 #include <string.h>
@@ -21,20 +21,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-int run_standard(void);
+#include "check.h"
+#include "string_run.h"
 
 #define COUNT_OF(a) (sizeof(a) / sizeof((a)[0]))
-
-// Ends the case with EXIT_FAILURE and says where.
-#define CHECK(cond)                                                                  \
-    do                                                                               \
-    {                                                                                \
-        if (!(cond))                                                                 \
-        {                                                                            \
-            fprintf(stderr, "%s:%d: check failed: %s\n", __FILE__, __LINE__, #cond); \
-            return EXIT_FAILURE;                                                     \
-        }                                                                            \
-    } while (0)
 
 // The lengths every case runs: 0 to 64, then 5000.
 enum
@@ -84,7 +74,7 @@ static const struct byte_pair nonzero_pairs[] = {{0x80U, 0x7FU}, {0xFFU, 0x01U},
 
 // ---- strlen -------------------------------------------------------------------------------------------------------
 
-static int run_vlibc_strlen(void)
+void run_vlibc_strlen(void)
 {
     for (size_t k = 0U; k < length_count; ++k)
     {
@@ -132,12 +122,11 @@ static int run_vlibc_strlen(void)
     }
     CHECK(vlibc_strlen("") == 0U);
     CHECK(vlibc_strlen("abc") == 3U);
-    return 0;
 }
 
 // ---- memcpy -------------------------------------------------------------------------------------------------------
 
-static int run_vlibc_memcpy(void)
+void run_vlibc_memcpy(void)
 {
     enum
     {
@@ -189,7 +178,6 @@ static int run_vlibc_memcpy(void)
         free(dst);
         free(src);
     }
-    return 0;
 }
 
 // ---- memcmp -------------------------------------------------------------------------------------------------------
@@ -244,7 +232,7 @@ static int memcmp_at(unsigned char* a, unsigned char* b, size_t n, size_t p)
     return 0;
 }
 
-static int run_vlibc_memcmp(void)
+void run_vlibc_memcmp(void)
 {
     for (size_t k = 0U; k < length_count; ++k)
     {
@@ -287,7 +275,6 @@ static int run_vlibc_memcmp(void)
         free(b);
         free(a);
     }
-    return 0;
 }
 
 // ---- strcmp -------------------------------------------------------------------------------------------------------
@@ -340,7 +327,7 @@ static int strcmp_at(unsigned char* a, unsigned char* b, size_t n, size_t p)
     return 0;
 }
 
-static int run_vlibc_strcmp(void)
+void run_vlibc_strcmp(void)
 {
     for (size_t k = 0U; k < length_count; ++k)
     {
@@ -398,12 +385,11 @@ static int run_vlibc_strcmp(void)
     CHECK(vlibc_strcmp("\x80", "\x7F") > 0);
     CHECK(vlibc_strcmp("\x7F", "\x80") < 0);
     CHECK(vlibc_strcmp("\xFF", "\x01") > 0);
-    return 0;
 }
 
 // ---- strcpy -------------------------------------------------------------------------------------------------------
 
-static int run_vlibc_strcpy(void)
+void run_vlibc_strcpy(void)
 {
     enum
     {
@@ -455,12 +441,11 @@ static int run_vlibc_strcpy(void)
         free(dst);
         free(src);
     }
-    return 0;
 }
 
 // ---- memset -------------------------------------------------------------------------------------------------------
 
-static int run_vlibc_memset(void)
+void run_vlibc_memset(void)
 {
     enum
     {
@@ -513,43 +498,4 @@ static int run_vlibc_memset(void)
             free(a);
         }
     }
-    return 0;
-}
-
-int main(int argc, char** argv)
-{
-    if (argc != 2)
-    {
-        return EXIT_FAILURE;
-    }
-    const char* name = argv[1];
-    if (strcmp(name, "vlibc_strlen") == 0)
-    {
-        return run_vlibc_strlen();
-    }
-    if (strcmp(name, "vlibc_memcpy") == 0)
-    {
-        return run_vlibc_memcpy();
-    }
-    if (strcmp(name, "vlibc_memcmp") == 0)
-    {
-        return run_vlibc_memcmp();
-    }
-    if (strcmp(name, "vlibc_strcmp") == 0)
-    {
-        return run_vlibc_strcmp();
-    }
-    if (strcmp(name, "vlibc_strcpy") == 0)
-    {
-        return run_vlibc_strcpy();
-    }
-    if (strcmp(name, "vlibc_memset") == 0)
-    {
-        return run_vlibc_memset();
-    }
-    if (strcmp(name, "standard") == 0)
-    {
-        return run_standard();
-    }
-    return EXIT_FAILURE;
 }

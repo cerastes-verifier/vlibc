@@ -4,7 +4,8 @@
 # scripts/check.sh on Linux x86-64 and macOS arm64, with GCC and with Clang on each: every header compiles as C23 and
 # as C++20 with -Wall -Wextra -Werror (cerastes decision 0030 item 5), and each function runs, also under AddressSanitizer
 # with UBSan and (except GCC on macOS, which has no libtsan) under ThreadSanitizer (the allocator, cerastes decision
-# 0048).  The runners and compilers are cerastes's (decisions 0016 and 0031): ubuntu-26.04 with Ubuntu's gcc-16 and
+# 0048).  The bench configs build the benchmarks and run one iteration of each: CI measures nothing.
+# The runners and compilers are cerastes's (decisions 0016 and 0031): ubuntu-26.04 with Ubuntu's gcc-16 and
 # clang-21 over libc++ 21, and xcode-27 with the Command Line Tools' clang and Homebrew's gcc-16.
 #
 # <cerastes.h> comes from the cerastes commit in CERASTES_COMMIT, checked out next to vlibc as on a developer's
@@ -40,10 +41,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { platform: Linux x86-64, runner: ubuntu-26.04, compiler: gcc, configs: gcc gcc-asan gcc-tsan, apt: gcc-16 g++-16 }
-          - { platform: Linux x86-64, runner: ubuntu-26.04, compiler: clang, configs: clang clang-asan clang-tsan, apt: clang-21 libc++-21-dev libc++abi-21-dev libclang-rt-21-dev }
-          - { platform: macOS arm64, runner: xcode-27, compiler: gcc, configs: gcc gcc-asan, brew: gcc }
-          - { platform: macOS arm64, runner: xcode-27, compiler: clang, configs: clang clang-asan clang-tsan }
+          - { platform: Linux x86-64, runner: ubuntu-26.04, compiler: gcc, configs: gcc gcc-asan gcc-tsan gcc-bench, apt: gcc-16 g++-16 }
+          - { platform: Linux x86-64, runner: ubuntu-26.04, compiler: clang, configs: clang clang-asan clang-tsan clang-bench, apt: clang-21 libc++-21-dev libc++abi-21-dev libclang-rt-21-dev }
+          - { platform: macOS arm64, runner: xcode-27, compiler: gcc, configs: gcc gcc-asan gcc-bench, brew: gcc }
+          - { platform: macOS arm64, runner: xcode-27, compiler: clang, configs: clang clang-asan clang-tsan clang-bench }
     env:
       HOMEBREW_NO_AUTO_UPDATE: 1
     steps:

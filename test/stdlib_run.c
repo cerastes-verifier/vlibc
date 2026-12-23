@@ -1,14 +1,11 @@
 // Part of vlibc, under the Apache License v2.0 with LLVM Exceptions or the Boost Software License 1.0.
 // SPDX-License-Identifier: BSL-1.0 OR Apache-2.0 WITH LLVM-exception
 //
-// Calls the <stdlib.h> function that its argument names; test/CMakeLists.txt checks how the program ends (the malloc
-// family and vlibc's allocator: with exit status 0, after the checks below; the misuse cases of vlibc_free and its
-// sized forms: SIGABRT).  Built as
-// C and as C++, through <vlibc/stdlib.h> and (VLIBC_TEST_SHIM) through the shim directory.  EXIT_FAILURE comes from the
-// platform's <stdlib.h>, which vlibc's header must include.  The vlibc_ cases (cerastes decision 0048, M4.5d2v) check
-// what <vlibc/stdlib.h> promises: results aligned for max_align_t (vlibc uses 16), a size of zero giving a unique
-// block, NULL with errno ENOMEM or EINVAL, the frees leaving errno alone, and an abort on a free that can be seen to be
-// wrong.
+// The cases of the <stdlib.h> tests, one function each; stdlib_test.cpp runs them under GoogleTest and checks how the
+// ones that end the process end it.  Built as C and as C++, through <vlibc/stdlib.h> and (VLIBC_TEST_SHIM) through the
+// shim directory.  The vlibc_ cases (cerastes decision 0048, M4.5d2v) check what <vlibc/stdlib.h> promises: results
+// aligned for max_align_t (vlibc uses 16), a size of zero giving a unique block, NULL with errno ENOMEM or EINVAL, the
+// frees leaving errno alone, and an abort on a free that can be seen to be wrong.
 
 #ifdef VLIBC_TEST_SHIM
 #include <stdlib.h>
@@ -22,70 +19,61 @@
 #include <errno.h>
 #include <signal.h>
 #include <stdint.h>
-#include <stdio.h>
 #include <string.h>
+
+#include "check.h"
+#include "stdlib_run.h"
 
 #define COUNT_OF(a) (sizeof(a) / sizeof((a)[0]))
 
-// Ends the case with EXIT_FAILURE and says where.
-#define CHECK(cond)                                                                  \
-    do                                                                               \
-    {                                                                                \
-        if (!(cond))                                                                 \
-        {                                                                            \
-            fprintf(stderr, "%s:%d: check failed: %s\n", __FILE__, __LINE__, #cond); \
-            return EXIT_FAILURE;                                                     \
-        }                                                                            \
-    } while (0)
+// abort, exit and _Exit: stdlib_test.cpp checks how each ends the process.
+void run_abort(void)
+{
+    abort();
+}
+
+void run_exit(void)
+{
+    exit(3);
+}
+
+void run_Exit(void)
+{
+    _Exit(4);
+}
 
 // malloc: an allocation written and read back (the result is cast: C++ has no implicit conversion from void*).
-static int run_malloc(void)
+void run_malloc(void)
 {
     int* p = (int*)malloc(sizeof(int));
-    if (p == NULL)
-    {
-        return EXIT_FAILURE;
-    }
+    CHECK(p != NULL);
     *p = 42;
-    int ok = *p == 42;
+    CHECK(*p == 42);
     free(p);
-    return ok ? 0 : EXIT_FAILURE;
 }
 
 // calloc: an allocation whose every element is zero, then written and read back.
-static int run_calloc(void)
+void run_calloc(void)
 {
     enum
     {
         count = 4
     };
     int* p = (int*)calloc(count, sizeof(int));
-    if (p == NULL)
-    {
-        return EXIT_FAILURE;
-    }
-    int ok = 1;
+    CHECK(p != NULL);
     for (int i = 0; i < count; ++i)
     {
-        if (p[i] != 0)
-        {
-            ok = 0;
-        }
+        CHECK(p[i] == 0);
     }
     p[count - 1] = 7;
-    if (p[count - 1] != 7)
-    {
-        ok = 0;
-    }
+    CHECK(p[count - 1] == 7);
     free(p);
-    return ok ? 0 : EXIT_FAILURE;
 }
 
 // free: free(NULL) does nothing (C23 7.24.3.3).
-static int run_free_null(void)
+void run_free_null(void)
 {
     free(NULL);
-    return 0;
 }
 
 // ---- vlibc's allocator (decision 0048) -------------------------------------------------------------------------
@@ -136,7 +124,7 @@ static int aligned_for_max_align(const void* p)
 // vlibc_malloc: boundary sizes (a 32 KiB slot holds 32752 bytes behind its 16-byte header, so 32752 and 32753 are
 // the last small block and the first large one), all alive at once and patterned, so that an overlap shows; a size of
 // zero gives a unique block; a request no system can serve is NULL with ENOMEM; the platform's allocator beside it.
-static int run_vlibc_malloc(void)
+void run_vlibc_malloc(void)
 {
     static const size_t sizes[] = {0U, 1U, 15U, 16U, 17U, 32752U, 32753U, (size_t)1U << 20U, (size_t)16U << 20U};
     unsigned char* blocks[COUNT_OF(sizes)];
@@ -184,12 +172,11 @@ static int run_vlibc_malloc(void)
     free(platform);
     CHECK(holds(ours, 100, 22));
     vlibc_free(ours);
-    return 0;
 }
 
 // vlibc_calloc: zero blocks small and large, zero again in a slot that held other bytes, a zero product gives a unique
 // block, an overflowing product is NULL with ENOMEM.
-static int run_vlibc_calloc(void)
+void run_vlibc_calloc(void)
 {
     unsigned char* p = (unsigned char*)vlibc_calloc(16, 4);
     CHECK(p != NULL && aligned_for_max_align(p) && is_zero(p, 64));
@@ -234,13 +221,12 @@ static int run_vlibc_calloc(void)
     errno = 0;
     CHECK(vlibc_calloc((size_t)PTRDIFF_MAX, 1) == NULL);
     CHECK(errno == ENOMEM);
-    return 0;
 }
 
 // vlibc_realloc: along a chain of sizes (small to small, small to large, large to larger, large to small) the old
 // prefix survives; realloc(NULL, n) is malloc(n); realloc(p, 0) returns NULL with EINVAL and leaves p allocated and
 // unchanged; a request no system can serve is NULL with ENOMEM and leaves p allocated and unchanged.
-static int run_vlibc_realloc(void)
+void run_vlibc_realloc(void)
 {
     static const size_t chain[] = {10U,    20U,    100U,   1000U, 32752U, 32753U, 100000U, (size_t)1U << 21U,
                                    50000U, 40000U, 32000U, 5000U, 50U,    17U,    1U};
@@ -281,12 +267,11 @@ static int run_vlibc_realloc(void)
         p[held[k] - 1] = 9;  // still ours to write
         vlibc_free(p);
     }
-    return 0;
 }
 
 // vlibc_aligned_alloc: every power of two from 1 to 2^24 with sizes 0, 1, 1000 and 100000, freed alternately by
 // vlibc_free and vlibc_free_aligned_sized; an alignment that is not a supported power of two is NULL with EINVAL.
-static int run_vlibc_aligned_alloc(void)
+void run_vlibc_aligned_alloc(void)
 {
     static const size_t sizes[] = {0U, 1U, 1000U, 100000U};
     unsigned flip = 0;
@@ -319,11 +304,10 @@ static int run_vlibc_aligned_alloc(void)
         CHECK(vlibc_aligned_alloc(bad[k], 64) == NULL);
         CHECK(errno == EINVAL);
     }
-    return 0;
 }
 
 // vlibc_free: free(NULL) does nothing, and no free changes errno (a small block, a large one, an aligned one).
-static int run_vlibc_free(void)
+void run_vlibc_free(void)
 {
     vlibc_free(NULL);
     errno = EDOM;
@@ -356,11 +340,10 @@ static int run_vlibc_free(void)
     fill(again, 40, 5);
     CHECK(holds(again, 40, 5));
     vlibc_free(again);
-    return 0;
 }
 
 // vlibc_free_sized: after malloc, calloc (the product) and realloc (its last size); NULL; errno unchanged.
-static int run_vlibc_free_sized(void)
+void run_vlibc_free_sized(void)
 {
     vlibc_free_sized(NULL, 0);
     vlibc_free_sized(NULL, 123);
@@ -394,11 +377,10 @@ static int run_vlibc_free_sized(void)
     p = vlibc_malloc(0);
     CHECK(p != NULL);
     vlibc_free_sized(p, 0);
-    return 0;
 }
 
 // vlibc_free_aligned_sized: after aligned_alloc; NULL; errno unchanged.
-static int run_vlibc_free_aligned_sized(void)
+void run_vlibc_free_aligned_sized(void)
 {
     vlibc_free_aligned_sized(NULL, 64, 0);
     vlibc_free_aligned_sized(NULL, 3, 123);
@@ -418,54 +400,48 @@ static int run_vlibc_free_aligned_sized(void)
     p = vlibc_aligned_alloc(1, 0);
     CHECK(p != NULL);
     vlibc_free_aligned_sized(p, 1, 0);
-    return 0;
 }
 
-// The misuse the allocator can see ends the program with SIGABRT (<vlibc/stdlib.h>); test/CMakeLists.txt expects it.
-static int run_vlibc_free_twice(void)
+// The misuse the allocator can see ends the program with SIGABRT (<vlibc/stdlib.h>); stdlib_test.cpp expects it.
+void run_vlibc_free_twice(void)
 {
     void* p = vlibc_malloc(100);
     CHECK(p != NULL);
     vlibc_free(p);
     vlibc_free(p);
-    return 0;  // not reached
 }
 
-static int run_vlibc_free_sized_wrong(void)
+void run_vlibc_free_sized_wrong(void)
 {
     void* p = vlibc_malloc(100);
     CHECK(p != NULL);
     vlibc_free_sized(p, 99);
-    return 0;  // not reached
 }
 
-static int run_vlibc_free_aligned_sized_wrong(void)
+void run_vlibc_free_aligned_sized_wrong(void)
 {
     void* p = vlibc_aligned_alloc(64, 100);
     CHECK(p != NULL);
     vlibc_free_aligned_sized(p, 32, 100);  // the alignment is not the block's
-    return 0;                              // not reached
 }
 
-static int run_vlibc_free_aligned_sized_wrong_size(void)
+void run_vlibc_free_aligned_sized_wrong_size(void)
 {
     void* p = vlibc_aligned_alloc(64, 100);
     CHECK(p != NULL);
     vlibc_free_aligned_sized(p, 64, 101);  // the size is not the block's
-    return 0;                              // not reached
 }
 
-static int run_vlibc_free_sized_aligned(void)
+void run_vlibc_free_sized_aligned(void)
 {
     void* p = vlibc_aligned_alloc(64, 100);
     CHECK(p != NULL);
     vlibc_free_sized(p, 100);  // an aligned_alloc block passed to the unaligned form
-    return 0;                  // not reached
 }
 
 // The lock is released before the allocator aborts (alloc_core.c's misuse): a SIGABRT handler that allocates must not
 // deadlock.  The handler takes vlibc_malloc's lock and ends the program with status 7; a held lock would hang the run
-// (the harness's timeout fails it).
+// (ctest's timeout fails it).
 static void abort_handler(int signal_number)
 {
     (void)signal_number;
@@ -473,97 +449,11 @@ static void abort_handler(int signal_number)
     _Exit(q != NULL ? 7 : 8);
 }
 
-static int run_vlibc_abort_handler(void)
+void run_vlibc_abort_handler(void)
 {
     signal(SIGABRT, abort_handler);
     void* p = vlibc_malloc(100);
     CHECK(p != NULL);
     vlibc_free(p);
     vlibc_free(p);  // the misuse: abort(), whose handler allocates
-    return 0;       // not reached
-}
-
-int main(int argc, char** argv)
-{
-    if (argc != 2)
-    {
-        return EXIT_FAILURE;
-    }
-    if (strcmp(argv[1], "abort") == 0)
-    {
-        abort();
-    }
-    if (strcmp(argv[1], "exit") == 0)
-    {
-        exit(3);
-    }
-    if (strcmp(argv[1], "_Exit") == 0)
-    {
-        _Exit(4);
-    }
-    if (strcmp(argv[1], "malloc") == 0)
-    {
-        return run_malloc();
-    }
-    if (strcmp(argv[1], "calloc") == 0)
-    {
-        return run_calloc();
-    }
-    if (strcmp(argv[1], "free_null") == 0)
-    {
-        return run_free_null();
-    }
-    if (strcmp(argv[1], "vlibc_abort_handler") == 0)
-    {
-        return run_vlibc_abort_handler();
-    }
-    if (strcmp(argv[1], "vlibc_malloc") == 0)
-    {
-        return run_vlibc_malloc();
-    }
-    if (strcmp(argv[1], "vlibc_calloc") == 0)
-    {
-        return run_vlibc_calloc();
-    }
-    if (strcmp(argv[1], "vlibc_realloc") == 0)
-    {
-        return run_vlibc_realloc();
-    }
-    if (strcmp(argv[1], "vlibc_aligned_alloc") == 0)
-    {
-        return run_vlibc_aligned_alloc();
-    }
-    if (strcmp(argv[1], "vlibc_free") == 0)
-    {
-        return run_vlibc_free();
-    }
-    if (strcmp(argv[1], "vlibc_free_sized") == 0)
-    {
-        return run_vlibc_free_sized();
-    }
-    if (strcmp(argv[1], "vlibc_free_aligned_sized") == 0)
-    {
-        return run_vlibc_free_aligned_sized();
-    }
-    if (strcmp(argv[1], "vlibc_free_twice") == 0)
-    {
-        return run_vlibc_free_twice();
-    }
-    if (strcmp(argv[1], "vlibc_free_sized_wrong") == 0)
-    {
-        return run_vlibc_free_sized_wrong();
-    }
-    if (strcmp(argv[1], "vlibc_free_aligned_sized_wrong") == 0)
-    {
-        return run_vlibc_free_aligned_sized_wrong();
-    }
-    if (strcmp(argv[1], "vlibc_free_aligned_sized_wrong_size") == 0)
-    {
-        return run_vlibc_free_aligned_sized_wrong_size();
-    }
-    if (strcmp(argv[1], "vlibc_free_sized_aligned") == 0)
-    {
-        return run_vlibc_free_sized_aligned();
-    }
-    return EXIT_FAILURE;
 }

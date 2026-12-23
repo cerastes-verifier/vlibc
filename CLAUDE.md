@@ -50,8 +50,8 @@ page glue stays trusted for good.
 
 - `scripts/check.sh` configures, builds and tests with both of this platform's CI compilers, in `build/gcc` and
   `build/clang`. `scripts/check.sh clang` (or `gcc`) runs one. Sanitizer configurations: `<cc>-asan` (address and
-  undefined, RelWithDebInfo) and `<cc>-tsan` (thread), each in `build/<config>`; `scripts/check.sh all` runs every
-  configuration this platform supports (macOS: no `gcc-tsan`, Homebrew's gcc-16 has no libtsan). The CMake option is
+  undefined, RelWithDebInfo) and `<cc>-tsan` (thread), each in `build/<config>`; `<cc>-bench` is Release with the
+  benchmarks. `scripts/check.sh all` runs every configuration this platform supports (macOS: no `gcc-tsan`, Homebrew's gcc-16 has no libtsan). The CMake option is
   `VLIBC_SANITIZE`. The compilers are fixed per platform in the script:
   - Linux: `gcc-16`, and `clang-21` with `-stdlib=libc++` (cerastes's Linux front end reads libc++ 21).
   - macOS: Homebrew's `gcc-16`, and the Command Line Tools' `clang`.
@@ -59,12 +59,38 @@ page glue stays trusted for good.
   environment variable for `check.sh`, or as a cache variable for CMake.
 - To run one test after a first `check.sh`: `cmake --build build/clang && ctest --test-dir build/clang -R 'stdlib\.exit'`.
   Run tests are named `<header>.<case>.<explicit|shim>.<c|cpp>` (`stdlib.vlibc_realloc.shim.cpp`); the stress tests
-  are `stdlib.stress.explicit.<c|cpp>` and `stdlib.threads.explicit.<c|cpp>`.
+  are `stdlib.stress.explicit.<c|cpp>` and `stdlib.threads.explicit.<c|cpp>`. A test program also runs by itself, with
+  GoogleTest's options: `build/clang/test/stdlib_run.shim.cpp --gtest_filter='stdlib.vlibc_*'`.
+- To measure: `scripts/check.sh gcc-bench`, then `build/gcc-bench/bench/string_bench --benchmark_filter=strlen`. ctest
+  runs each benchmark program for one iteration only (`bench.<header>_bench`), as a check that it works.
 - Header checks are build targets, not ctest tests: a header that fails in any form breaks `cmake --build`. The
   generated translation units are in `build/<compiler>/test/headers/`.
 - CI (`.github/workflows/ci.yml`) runs `scripts/check.sh <compiler>` for each compiler on `ubuntu-26.04` (x86-64) and
   `xcode-27` (arm64), the runners cerastes uses. It checks out cerastes's `include/` next to vlibc, at the commit in
   `CERASTES_COMMIT`. Move that commit deliberately, to a commit on cerastes's `main`.
+
+## Testing: GoogleTest and Google Benchmark
+
+These are the defaults (owner, 2026-12-23): every new test is a GoogleTest test and every new benchmark a Google
+Benchmark one. Don't write a `main` that dispatches on its argument, a CMake script that checks an exit status, or a
+hand-written timing loop.
+
+- **A test is two parts,** because GoogleTest is C++ only and every function must be run from C23 too:
+  - The case, `void run_<case>(void)` in `test/<header>_run.c`, in the common subset of C and C++. It is compiled as both
+    and declared in `test/<header>_run.h`. It checks with `CHECK(cond)` from `test/check.h`, which records a GoogleTest
+    failure at that line and returns from the case.
+  - `TEST(<header>, <case>)` in `test/<header>_test.cpp`, which calls it. ctest finds each `TEST` by itself. A case that
+    ends the process is run in `EXPECT_EXIT` (`KilledBySignal(SIGABRT)`, `ExitedWithCode(n)`).
+- A new header needs a `vlibc_add_test` line in `test/CMakeLists.txt`, for both forms and both languages.
+  `test/test_main.cpp` is the `main` of every test program; don't link `gtest_main`.
+- **A benchmark** goes in `bench/<header>_bench.cpp` (C++, found by itself), with the platform's function beside vlibc's.
+  Measure only in a `-bench` config.
+- **Where the libraries come from:** `cmake/VlibcTestLibraries.cmake` uses an installed package if a probe program links
+  with it under this build's compiler and flags, and otherwise fetches the release pinned there by hash (a distribution's
+  package uses libstdc++, so it does not link into the Linux Clang configs). Sanitizer configs always fetch, so that the
+  library is instrumented. Offline: `-DFETCHCONTENT_SOURCE_DIR_GOOGLETEST=<dir>` and
+  `-DFETCHCONTENT_SOURCE_DIR_BENCHMARK=<dir>`. A project that adds vlibc as a subdirectory gets no tests and no fetch.
+- The libraries are for `test/` and `bench/` only. Nothing in `include/` or `src/` may depend on them.
 
 ## Layout
 
@@ -119,7 +145,7 @@ page glue stays trusted for good.
   `vlibc_strlen`, to calls of the platform's functions; the Debug and sanitizer configurations run the loops.
 - `test/CMakeLists.txt` finds every header in `include/vlibc` by itself. It compiles each one in five forms: alone,
   after the platform header, before it, through the shim, and (C++, libc++) through `<c<name>>`. Run tests for a new
-  header's functions are written by hand (`test/stdlib_run.c`, `test/string_run.c`, `test/expect_end.cmake`).
+  header's functions are written by hand (see Testing).
   `string_run.<form>.<lang>` is built from two translation units, `string_run.c` and `string_standard.c`, so that the
   header's inline helpers are checked to link from two.
 

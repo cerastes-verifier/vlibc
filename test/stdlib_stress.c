@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: BSL-1.0 OR Apache-2.0 WITH LLVM-exception
 //
 // The allocator under load (cerastes decision 0048, milestone M4.5d2v).  Built as C and as C++ through
-// <vlibc/stdlib.h> and linked with libvlibc and the platform's threads; test/CMakeLists.txt runs each case and expects
-// exit status 0.  A failure ends the process at once with a message that names the line, the seed, the thread and the
+// <vlibc/stdlib.h> and linked with libvlibc and the platform's threads; stress_test.cpp runs each case under
+// GoogleTest.  A failure ends the process at once with a message that names the line, the seed, the thread and the
 // operation, so a run can be repeated.
 //
 //   stress   one thread, 200000 operations over 4096 shadow slots: vlibc_malloc, vlibc_calloc and vlibc_aligned_alloc
@@ -28,7 +28,8 @@
 #include <stdio.h>
 #include <string.h>
 
-#define COUNT_OF(a) (sizeof(a) / sizeof((a)[0]))
+#include "check.h"
+#include "stdlib_stress.h"
 
 #define SEED UINT64_C(0x5EED5EED0D15EA5E)
 
@@ -62,12 +63,16 @@ struct world
 
 [[noreturn]] static void die(int line, const char* what, const struct world* w)
 {
-    fprintf(stderr, "stdlib_stress.c:%d: check failed: %s (seed 0x%llx, thread %u, operation %lu)\n", line, what,
-            (unsigned long long)SEED, w->id, w->op);
-    fflush(stderr);
+    char message[512];
+    snprintf(message, sizeof message, "%s (seed 0x%llx, thread %u, operation %lu)", what, (unsigned long long)SEED,
+             w->id, w->op);
+    vlibc_test_fail(__FILE__, line, message);
+    fflush(stdout);
     _Exit(EXIT_FAILURE);
 }
 
+// Not check.h's CHECK: the first failure ends the process, whichever thread it is on.
+#undef CHECK
 #define CHECK(w, cond)                 \
     do                                 \
     {                                  \
@@ -321,7 +326,7 @@ static void step(struct world* w, struct slot* slots, size_t count)
 
 static struct slot stress_slots[STRESS_SLOTS];
 
-static int run_stress(void)
+void run_stress(void)
 {
     struct world w;
     w.rng = SEED;
@@ -339,7 +344,6 @@ static int run_stress(void)
             op_free(&w, &stress_slots[i]);
         }
     }
-    return 0;
 }
 
 // ---- threads ----------------------------------------------------------------------------------------------------
@@ -435,7 +439,7 @@ static void* worker(void* arg)
     return NULL;
 }
 
-static int run_threads(void)
+void run_threads(void)
 {
     struct world w;
     w.rng = SEED;
@@ -458,22 +462,4 @@ static int run_threads(void)
             op_free(&w, &mailbox[k].block);
         }
     }
-    return 0;
-}
-
-int main(int argc, char** argv)
-{
-    if (argc != 2)
-    {
-        return EXIT_FAILURE;
-    }
-    if (strcmp(argv[1], "stress") == 0)
-    {
-        return run_stress();
-    }
-    if (strcmp(argv[1], "threads") == 0)
-    {
-        return run_threads();
-    }
-    return EXIT_FAILURE;
 }
