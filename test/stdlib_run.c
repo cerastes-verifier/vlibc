@@ -48,7 +48,7 @@ void run_malloc(void)
     int* p = (int*)malloc(sizeof(int));
     CHECK(p != NULL);
     *p = 42;
-    CHECK(*p == 42);
+    CHECK_EQ_INT(*p, 42);
     free(p);
 }
 
@@ -63,10 +63,10 @@ void run_calloc(void)
     CHECK(p != NULL);
     for (int i = 0; i < count; ++i)
     {
-        CHECK(p[i] == 0);
+        CHECK_EQ_INT(p[i], 0);
     }
     p[count - 1] = 7;
-    CHECK(p[count - 1] == 7);
+    CHECK_EQ_INT(p[count - 1], 7);
     free(p);
 }
 
@@ -155,11 +155,11 @@ void run_vlibc_malloc(void)
     vlibc_free(b);
 
     errno = 0;
-    CHECK(vlibc_malloc(SIZE_MAX) == NULL);
-    CHECK(errno == ENOMEM);
+    CHECK_EQ_PTR(vlibc_malloc(SIZE_MAX), NULL);
+    CHECK_EQ_INT(errno, ENOMEM);
     errno = 0;
-    CHECK(vlibc_malloc((size_t)PTRDIFF_MAX) == NULL);
-    CHECK(errno == ENOMEM);
+    CHECK_EQ_PTR(vlibc_malloc((size_t)PTRDIFF_MAX), NULL);
+    CHECK_EQ_INT(errno, ENOMEM);
 
     // the platform's heap beside vlibc's: neither disturbs the other's blocks
     unsigned char* platform = (unsigned char*)malloc(100);
@@ -210,17 +210,17 @@ void run_vlibc_calloc(void)
     vlibc_free(z3);
 
     errno = 0;
-    CHECK(vlibc_calloc(SIZE_MAX, 2) == NULL);
-    CHECK(errno == ENOMEM);
+    CHECK_EQ_PTR(vlibc_calloc(SIZE_MAX, 2), NULL);
+    CHECK_EQ_INT(errno, ENOMEM);
     errno = 0;
-    CHECK(vlibc_calloc(SIZE_MAX / 2U + 1U, 2) == NULL);
-    CHECK(errno == ENOMEM);
+    CHECK_EQ_PTR(vlibc_calloc(SIZE_MAX / 2U + 1U, 2), NULL);
+    CHECK_EQ_INT(errno, ENOMEM);
     errno = 0;
-    CHECK(vlibc_calloc(2, SIZE_MAX / 2U + 1U) == NULL);
-    CHECK(errno == ENOMEM);
+    CHECK_EQ_PTR(vlibc_calloc(2, SIZE_MAX / 2U + 1U), NULL);
+    CHECK_EQ_INT(errno, ENOMEM);
     errno = 0;
-    CHECK(vlibc_calloc((size_t)PTRDIFF_MAX, 1) == NULL);
-    CHECK(errno == ENOMEM);
+    CHECK_EQ_PTR(vlibc_calloc((size_t)PTRDIFF_MAX, 1), NULL);
+    CHECK_EQ_INT(errno, ENOMEM);
 }
 
 // vlibc_realloc: along a chain of sizes (small to small, small to large, large to larger, large to small) the old
@@ -257,12 +257,12 @@ void run_vlibc_realloc(void)
         CHECK(p != NULL);
         fill(p, held[k], 7);
         errno = 0;
-        CHECK(vlibc_realloc(p, 0) == NULL);
-        CHECK(errno == EINVAL);
+        CHECK_EQ_PTR(vlibc_realloc(p, 0), NULL);
+        CHECK_EQ_INT(errno, EINVAL);
         CHECK(holds(p, held[k], 7));
         errno = 0;
-        CHECK(vlibc_realloc(p, SIZE_MAX) == NULL);
-        CHECK(errno == ENOMEM);
+        CHECK_EQ_PTR(vlibc_realloc(p, SIZE_MAX), NULL);
+        CHECK_EQ_INT(errno, ENOMEM);
         CHECK(holds(p, held[k], 7));
         p[held[k] - 1] = 9;  // still ours to write
         vlibc_free(p);
@@ -283,7 +283,7 @@ void run_vlibc_aligned_alloc(void)
             size_t n = sizes[k];
             unsigned char* p = (unsigned char*)vlibc_aligned_alloc(alignment, n);
             CHECK(p != NULL);
-            CHECK((uintptr_t)p % alignment == 0);
+            CHECK_EQ_SIZE((uintptr_t)p % alignment, 0);
             CHECK(aligned_for_max_align(p));
             fill(p, n, (unsigned char)(lg + k));
             CHECK(holds(p, n, (unsigned char)(lg + k)));
@@ -301,8 +301,8 @@ void run_vlibc_aligned_alloc(void)
     for (size_t k = 0; k < COUNT_OF(bad); ++k)
     {
         errno = 0;
-        CHECK(vlibc_aligned_alloc(bad[k], 64) == NULL);
-        CHECK(errno == EINVAL);
+        CHECK_EQ_PTR(vlibc_aligned_alloc(bad[k], 64), NULL);
+        CHECK_EQ_INT(errno, EINVAL);
     }
 }
 
@@ -312,25 +312,25 @@ void run_vlibc_free(void)
     vlibc_free(NULL);
     errno = EDOM;
     vlibc_free(NULL);
-    CHECK(errno == EDOM);
+    CHECK_EQ_INT(errno, EDOM);
 
     void* small = vlibc_malloc(100);
     CHECK(small != NULL);
     errno = EDOM;
     vlibc_free(small);
-    CHECK(errno == EDOM);
+    CHECK_EQ_INT(errno, EDOM);
 
     void* large = vlibc_malloc((size_t)1U << 20U);
     CHECK(large != NULL);
     errno = EDOM;
     vlibc_free(large);
-    CHECK(errno == EDOM);
+    CHECK_EQ_INT(errno, EDOM);
 
     void* aligned = vlibc_aligned_alloc(256, 10);
     CHECK(aligned != NULL);
     errno = EDOM;
     vlibc_free(aligned);
-    CHECK(errno == EDOM);
+    CHECK_EQ_INT(errno, EDOM);
 
     // a freed slot is taken again, intact
     void* first = vlibc_malloc(40);
@@ -352,13 +352,13 @@ void run_vlibc_free_sized(void)
     CHECK(p != NULL);
     errno = EDOM;
     vlibc_free_sized(p, 100);
-    CHECK(errno == EDOM);
+    CHECK_EQ_INT(errno, EDOM);
 
     p = vlibc_calloc(10, 10);
     CHECK(p != NULL);
     errno = EDOM;
     vlibc_free_sized(p, 100);
-    CHECK(errno == EDOM);
+    CHECK_EQ_INT(errno, EDOM);
 
     p = vlibc_malloc(10);
     CHECK(p != NULL);
@@ -366,13 +366,13 @@ void run_vlibc_free_sized(void)
     CHECK(p != NULL);
     errno = EDOM;
     vlibc_free_sized(p, 5000);
-    CHECK(errno == EDOM);
+    CHECK_EQ_INT(errno, EDOM);
 
     p = vlibc_malloc((size_t)1U << 20U);
     CHECK(p != NULL);
     errno = EDOM;
     vlibc_free_sized(p, (size_t)1U << 20U);
-    CHECK(errno == EDOM);
+    CHECK_EQ_INT(errno, EDOM);
 
     p = vlibc_malloc(0);
     CHECK(p != NULL);
@@ -389,13 +389,13 @@ void run_vlibc_free_aligned_sized(void)
     CHECK(p != NULL);
     errno = EDOM;
     vlibc_free_aligned_sized(p, 64, 1000);
-    CHECK(errno == EDOM);
+    CHECK_EQ_INT(errno, EDOM);
 
     p = vlibc_aligned_alloc(4096, (size_t)1U << 20U);
     CHECK(p != NULL);
     errno = EDOM;
     vlibc_free_aligned_sized(p, 4096, (size_t)1U << 20U);
-    CHECK(errno == EDOM);
+    CHECK_EQ_INT(errno, EDOM);
 
     p = vlibc_aligned_alloc(1, 0);
     CHECK(p != NULL);

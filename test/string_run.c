@@ -90,23 +90,23 @@ void run_vlibc_strlen(void)
         s[n] = 0U;
         if (n == (size_t)big_length)
         {
-            CHECK(seen[0] == 0);
+            CHECK_EQ_INT(seen[0], 0);
             for (size_t v = 1U; v < 256U; ++v)
             {
-                CHECK(seen[v] == 1);
+                CHECK_EQ_INT(seen[v], 1);
             }
         }
-        CHECK(vlibc_strlen((const char*)s) == n);
-        CHECK(strlen((const char*)s) == n);
+        CHECK_EQ_SIZE(vlibc_strlen((const char*)s), n);
+        CHECK_EQ_SIZE(strlen((const char*)s), n);
         if (n >= 2U)
         {
             const size_t cut = n / 2U;
             s[cut] = 0U;
-            CHECK(vlibc_strlen((const char*)s) == cut);
-            CHECK(strlen((const char*)s) == cut);
+            CHECK_EQ_SIZE(vlibc_strlen((const char*)s), cut);
+            CHECK_EQ_SIZE(strlen((const char*)s), cut);
             s[cut] = nonzero_byte(cut, k);
             s[n - 1U] = 0U;
-            CHECK(vlibc_strlen((const char*)s) == n - 1U);
+            CHECK_EQ_SIZE(vlibc_strlen((const char*)s), n - 1U);
         }
         free(s);
     }
@@ -117,11 +117,11 @@ void run_vlibc_strlen(void)
         CHECK(s != NULL);
         s[0] = (unsigned char)v;
         s[1] = 0U;
-        CHECK(vlibc_strlen((const char*)s) == 1U);
+        CHECK_EQ_SIZE(vlibc_strlen((const char*)s), 1U);
         free(s);
     }
-    CHECK(vlibc_strlen("") == 0U);
-    CHECK(vlibc_strlen("abc") == 3U);
+    CHECK_EQ_SIZE(vlibc_strlen(""), 0U);
+    CHECK_EQ_SIZE(vlibc_strlen("abc"), 3U);
 }
 
 // ---- memcpy -------------------------------------------------------------------------------------------------------
@@ -147,12 +147,12 @@ void run_vlibc_memcpy(void)
         }
         // The pattern has zero bytes: they do not stop the copy.
         void* r = vlibc_memcpy(dst, src, n);
-        CHECK(r == (void*)dst);
+        CHECK_EQ_PTR(r, (void*)dst);
         memcpy(ref, src, n);
-        CHECK(memcmp(dst, ref, n) == 0);
+        CHECK_EQ_INT(memcmp(dst, ref, n), 0);
         for (size_t i = 0U; i < n; ++i)
         {
-            CHECK(dst[i] == any_byte(i, k));
+            CHECK_EQ_INT(dst[i], any_byte(i, k));
         }
 
         // A larger destination: the bytes around the range stay as they were.
@@ -163,15 +163,15 @@ void run_vlibc_memcpy(void)
             big[i] = 0xA5U;
         }
         r = vlibc_memcpy(big + guard, src, n);
-        CHECK(r == (void*)(big + guard));
+        CHECK_EQ_PTR(r, (void*)(big + guard));
         for (size_t i = 0U; i < guard; ++i)
         {
-            CHECK(big[i] == 0xA5U);
-            CHECK(big[guard + n + i] == 0xA5U);
+            CHECK_EQ_INT(big[i], 0xA5U);
+            CHECK_EQ_INT(big[guard + n + i], 0xA5U);
         }
         for (size_t i = 0U; i < n; ++i)
         {
-            CHECK(big[guard + i] == any_byte(i, k));
+            CHECK_EQ_INT(big[guard + i], any_byte(i, k));
         }
         free(big);
         free(ref);
@@ -256,7 +256,7 @@ void run_vlibc_memcmp(void)
             CHECK(memcmp_at(a, b, n, n - 1U) == 0);
         }
         // Zero length: equal whatever the bytes are.
-        CHECK(vlibc_memcmp(a, b, 0U) == 0);
+        CHECK_EQ_INT(vlibc_memcmp(a, b, 0U), 0);
         free(b);
         free(a);
 
@@ -271,7 +271,7 @@ void run_vlibc_memcmp(void)
         }
         a[n] = 0x00U;
         b[n] = 0xFFU;
-        CHECK(vlibc_memcmp(a, b, n) == 0);
+        CHECK_EQ_INT(vlibc_memcmp(a, b, n), 0);
         free(b);
         free(a);
     }
@@ -375,8 +375,8 @@ void run_vlibc_strcmp(void)
             free(a);
         }
     }
-    CHECK(vlibc_strcmp("", "") == 0);
-    CHECK(vlibc_strcmp("abc", "abc") == 0);
+    CHECK_EQ_INT(vlibc_strcmp("", ""), 0);
+    CHECK_EQ_INT(vlibc_strcmp("abc", "abc"), 0);
     CHECK(vlibc_strcmp("abc", "abcd") < 0);
     CHECK(vlibc_strcmp("abcd", "abc") > 0);
     CHECK(vlibc_strcmp("", "a") < 0);
@@ -414,13 +414,13 @@ void run_vlibc_strcpy(void)
             ref[i] = 0x55U;
         }
         char* r = vlibc_strcpy((char*)dst, (const char*)src);
-        CHECK(r == (char*)dst);
-        CHECK(memcmp(dst, src, n + 1U) == 0);
-        CHECK(dst[n] == 0U);
-        CHECK(strlen((const char*)dst) == n);
+        CHECK_EQ_PTR(r, (char*)dst);
+        CHECK_EQ_INT(memcmp(dst, src, n + 1U), 0);
+        CHECK_EQ_INT(dst[n], 0U);
+        CHECK_EQ_SIZE(strlen((const char*)dst), n);
         // the platform's strcpy on the same input writes the same bytes
-        CHECK(strcpy((char*)ref, (const char*)src) == (char*)ref);
-        CHECK(memcmp(dst, ref, n + 1U) == 0);
+        CHECK_EQ_PTR(strcpy((char*)ref, (const char*)src), (char*)ref);
+        CHECK_EQ_INT(memcmp(dst, ref, n + 1U), 0);
         free(ref);
 
         unsigned char* big = make(n + 1U + 2U * guard);
@@ -430,13 +430,13 @@ void run_vlibc_strcpy(void)
             big[i] = 0xA5U;
         }
         r = vlibc_strcpy((char*)big + guard, (const char*)src);
-        CHECK(r == (char*)big + guard);
+        CHECK_EQ_PTR(r, (char*)big + guard);
         for (size_t i = 0U; i < guard; ++i)
         {
-            CHECK(big[i] == 0xA5U);
-            CHECK(big[guard + n + 1U + i] == 0xA5U);
+            CHECK_EQ_INT(big[i], 0xA5U);
+            CHECK_EQ_INT(big[guard + n + 1U + i], 0xA5U);
         }
-        CHECK(memcmp(big + guard, src, n + 1U) == 0);
+        CHECK_EQ_INT(memcmp(big + guard, src, n + 1U), 0);
         free(big);
         free(dst);
         free(src);
@@ -468,12 +468,12 @@ void run_vlibc_memset(void)
                 b[i] = 0x33U;
             }
             void* r = vlibc_memset(a, c, n);
-            CHECK(r == (void*)a);
+            CHECK_EQ_PTR(r, (void*)a);
             memset(b, c, n);
-            CHECK(memcmp(a, b, n) == 0);
+            CHECK_EQ_INT(memcmp(a, b, n), 0);
             for (size_t i = 0U; i < n; ++i)
             {
-                CHECK(a[i] == expected);
+                CHECK_EQ_INT(a[i], expected);
             }
 
             unsigned char* big = make(n + 2U * guard);
@@ -483,15 +483,15 @@ void run_vlibc_memset(void)
                 big[i] = 0xA5U;
             }
             r = vlibc_memset(big + guard, c, n);
-            CHECK(r == (void*)(big + guard));
+            CHECK_EQ_PTR(r, (void*)(big + guard));
             for (size_t i = 0U; i < guard; ++i)
             {
-                CHECK(big[i] == 0xA5U);
-                CHECK(big[guard + n + i] == 0xA5U);
+                CHECK_EQ_INT(big[i], 0xA5U);
+                CHECK_EQ_INT(big[guard + n + i], 0xA5U);
             }
             for (size_t i = 0U; i < n; ++i)
             {
-                CHECK(big[guard + i] == expected);
+                CHECK_EQ_INT(big[guard + i], expected);
             }
             free(big);
             free(b);

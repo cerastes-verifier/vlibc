@@ -79,6 +79,7 @@ hand-written timing loop.
   - The case, `void run_<case>(void)` in `test/<header>_run.c`, in the common subset of C and C++. It is compiled as both
     and declared in `test/<header>_run.h`. It checks with `CHECK(cond)` from `test/check.h`, which records a GoogleTest
     failure at that line and returns from the case.
+    For equality use `CHECK_EQ_INT`, `CHECK_EQ_SIZE` (`size_t`) or `CHECK_EQ_PTR`, which also report both values.
   - `TEST(<header>, <case>)` in `test/<header>_test.cpp`, which calls it. ctest finds each `TEST` by itself. A case that
     ends the process is run in `EXPECT_EXIT` (`KilledBySignal(SIGABRT)`, `ExitedWithCode(n)`).
 - A new header needs a `vlibc_add_test` line in `test/CMakeLists.txt`, for both forms and both languages.
